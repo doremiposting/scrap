@@ -32,8 +32,11 @@ typedef struct {
   int loaded;
 } Loopvoice;
 
+#define SFXMAXVOICES 32
+
 static Loopvoice bgm;
-static Loopvoice chop;
+static Loopvoice voices[SFXMAXVOICES];
+static int voicecnt;
 static int playbgm;
 
 static int loadoggbuffer(const char *path, ALuint *outbuf);
@@ -248,35 +251,50 @@ almusicapply() {
 
 int
 alsfxload(const char *path) {
-  /* TODO: Generalize this later */
-  if (!loopvoiceload(&chop, path)) { return 0; }
-  alSourcef(chop.source, AL_REFERENCE_DISTANCE, SFXREFDIST);
-  alSourcef(chop.source, AL_ROLLOFF_FACTOR, SFXROLLOFF);
-  return 1;
-}
-
-int
-alsfxunload() {
-  /* TODO: Generalize this later */
-  loopvoiceunload(&chop);
-  return 1;
+  int handle;
+  if (voicecnt >= SFXMAXVOICES) {
+    fprintf(stderr, "alsfxload: voice table full (have %d, max %d)\n",
+        voicecnt, SFXMAXVOICES);
+    return -1;
+  }
+  handle = voicecnt;
+  if (!loopvoiceload(&voices[handle], path)) { return -1; }
+  alSourcef(voices[handle].source, AL_REFERENCE_DISTANCE, SFXREFDIST);
+  alSourcef(voices[handle].source, AL_ROLLOFF_FACTOR, SFXROLLOFF);
+  voicecnt++;
+  return handle;
 }
 
 void
-alsfxplay(float x, float y, float z) {
+alsfxunload(int handle) {
+  /* TODO: This needs to account for holes, moving existing voices
+   * around, etc. */
+  loopvoiceunload(&voices[handle]);
+}
+
+
+void
+alsfxunloadall() {
+  int i;
+  for (i = 0; i < voicecnt; i++) { loopvoiceunload(&voices[i]); }
+  voicecnt = 0;
+}
+
+void
+alsfxplay(int handle, float x, float y, float z) {
   ALint state;
-  /* TODO: Generalize this later */
-  if (!chop.loaded) { return; }
-  alSource3f(chop.source, AL_POSITION, x, y, z);
-  alGetSourcei(chop.source, AL_SOURCE_STATE, &state);
-  if (state != AL_PLAYING) { alSourcePlay(chop.source); }
+  if (handle < 0 || handle >= voicecnt ||
+      !voices[handle].loaded) { return; }
+  alSource3f(voices[handle].source, AL_POSITION, x, y, z);
+  alGetSourcei(voices[handle].source, AL_SOURCE_STATE, &state);
+  if (state != AL_PLAYING) { alSourcePlay(voices[handle].source); }
 }
 
 void
-alsfxstop() {
-  /* TODO: Generalize this later */
-  if (!chop.loaded) { return; }
-  alSourceStop(chop.source);
+alsfxstop(int handle) {
+  if (handle < 0 || handle >= voicecnt ||
+      !voices[handle].loaded) { return; }
+  alSourceStop(voices[handle].source);
 }
 
 void

@@ -9,9 +9,10 @@ int almusicload(const char *path);
 void almusicunload();
 void almusictoggle();
 int alsfxload(const char *path);
-int alsfxunload();
-void alsfxplay(float x, float y, float z);
-void alsfxstop();
+void alsfxunload(int handle);
+void alsfxunloadall();
+void alsfxplay(int handle, float x, float y, float z);
+void alsfxstop(int handle);
 
 void alsetlistener(float x, float y, float z, float yaw, float pitch);
 

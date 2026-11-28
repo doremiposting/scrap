@@ -94,9 +94,7 @@ x11init() {
     if (!almusicload("assets/bg_s.ogg")) {
       fprintf(stderr, "x11init: failed to load bgm\n");
     }
-    if (!alsfxload("assets/woodchop_s.ogg")) {
-      fprintf(stderr, "x11init: failed to load woodcut sfx\n");
-    }
+    ntrctloadsfx();
   } else {
     fprintf(stderr, "x11init: alinitfailed, continuing without audio\n");
   }

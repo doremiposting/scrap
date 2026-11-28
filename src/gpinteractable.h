@@ -26,6 +26,7 @@ typedef enum {
 
 #define DEFNAMELEN 16
 #define DEFLABELLEN 32
+#define DEFPATHLEN 64
 
 typedef struct {
   char name[DEFNAMELEN];
@@ -38,6 +39,8 @@ typedef struct {
   Playerstatistics stat;
   char dropitemname[DEFNAMELEN];
   unsigned dropitemid;
+  char sfxname[DEFPATHLEN];
+  int sfxhandle;
 } Interactdef;
 typedef struct {
   Visent *ntt;
@@ -50,6 +53,7 @@ typedef struct {
 int ntrctisactive();
 float ntrctprogress();
 int loadinteractdefs(const char *fn);
+void ntrctloadsfx();
 void regntrct(Visent *ntt, Interactflvr type);
 void ntrcttoggle();
 void ntrctcancel();
