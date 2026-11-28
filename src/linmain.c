@@ -90,7 +90,16 @@ x11init() {
   lightmode = LIGHT_DAY;
   perfstat = 1;
   glinit();
-  alinit();
+  if (alinit()) {
+    if (!almusicload("assets/bg_s.ogg")) {
+      fprintf(stderr, "x11init: failed to load bgm\n");
+    }
+    if (!alsfxload("assets/woodchop_s.ogg")) {
+      fprintf(stderr, "x11init: failed to load woodcut sfx\n");
+    }
+  } else {
+    fprintf(stderr, "x11init: alinitfailed, continuing without audio\n");
+  }
   GETNS(tthen); GETNS(tnow); GETNS(thenr); GETNS(nowr); GETNS(frmst); GETNS(frmend);
   XFree(vi);
 }
@@ -185,8 +194,7 @@ main(int argc, char *argv[]) {
               setevent(D_HELD, 1);
               break;
             case 'g':
-              /* XXX: Temporary openal test */
-              playtesttone(440.0f, 0.3f);
+              almusictoggle();
               break;
             case 'e':
               if (!ntrctisactive() && pickupnearest()) {
@@ -297,6 +305,8 @@ main(int argc, char *argv[]) {
     dt = (((double)tnow.tv_sec - (double)tthen.tv_sec) + ((double)tnow.tv_nsec - (double)tthen.tv_nsec)/1000000000.0);
     handleglobalevents(dt);
     GETNS(tthen);
+    alsetlistener(P->view->x, P->view->y, P->view->z,
+        P->view->yaw, P->view->pitch);
     if (perfstat) { GETNS(thenr); }
     render();
     glXSwapBuffers(display, window);

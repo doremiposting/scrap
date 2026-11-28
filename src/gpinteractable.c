@@ -7,6 +7,7 @@
 #include "gptable.h"
 #include "gpinventory.h"
 #include "gpinteractable.h"
+#include "sfxal.h"
 
 static Interactable ntrcts[MAXINTERACTABLES];
 static int ntrctcnt;
@@ -143,12 +144,22 @@ ntrcttoggle() {
     ntrcts[i].channeling = 1;
     ntrcts[i].tickaccum = 0.0f;
     activeidx = i;
+    /* TODO: Generalize this later */
+    if (ntrcts[i].type == INTERACT_TREE) {
+      alsfxplay(ntrcts[i].ntt->x + ntrcts[i].ntt->shape.offx,
+          ntrcts[i].ntt->y,
+          ntrcts[i].ntt->z + ntrcts[i].ntt->shape.offz);
+    }
   }
 }
 
 void
 ntrctcancel() {
   if (activeidx < 0) { return; }
+  /* TODO: Generalize this later */
+  if (ntrcts[activeidx].type == INTERACT_TREE) {
+    alsfxstop();
+  }
   ntrcts[activeidx].channeling = 0;
   ntrcts[activeidx].tickaccum = 0.0f;
   activeidx = -1;

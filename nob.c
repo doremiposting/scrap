@@ -106,6 +106,7 @@ main(int argc, char *argv[]) {
   compilefile("src/gfxterrain.c", "build/gfxterrain.o");
 
   boilerplate();
+  cmd_append(&cmd, "-Icontrib/stb");
 #if defined(__APPLE__)
   cmd_append(&cmd, "-I/opt/homebrew/opt/openal-soft/include");
 #endif

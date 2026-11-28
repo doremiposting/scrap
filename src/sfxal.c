@@ -6,14 +6,40 @@
 #include <math.h>
 #include <time.h>
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#define STB_VORBIS_HEADER_ONLY
+#include "stb_vorbis.c"
+#undef STB_VORBIS_HEADER_ONLY
+#include "stb_vorbis.c"
+#pragma GCC diagnostic pop
+
 #include "sfxal.h"
 
 #define OALSAMPLERATE 44100
 /* TODO: Can't we anchor this to M_PI instead? */
 #define OALTWOPI 6.283185307179586f
+#define SFXREFDIST 2.0f
+#define SFXROLLOFF 1.0f
 
 static ALCdevice *dev;
 static ALCcontext *ctx;
+
+typedef struct {
+  ALuint buffer;
+  ALuint source;
+  int loaded;
+} Loopvoice;
+
+static Loopvoice bgm;
+static Loopvoice chop;
+static int playbgm;
+
+static int loadoggbuffer(const char *path, ALuint *outbuf);
+static int loopvoiceload(Loopvoice *v, const char *path);
+static void loopvoiceunload(Loopvoice *v);
+static void almusicapply();
 
 static int
 alcheckerror(const char *where) {
@@ -36,6 +62,7 @@ alccheckerror(ALCdevice *d, const char *where) {
 int
 alinit() {
   dev = NULL; ctx = NULL;
+  playbgm = 0;
   dev = alcOpenDevice(NULL);
   if (!dev) {
     fprintf(stderr, "alinit: alcOpenDevice found no device\n");
@@ -54,6 +81,7 @@ alinit() {
     ctx = NULL; dev = NULL;
     return 0;
   }
+  alDistanceModel(AL_INVERSE_DISTANCE_CLAMPED);
   return 1;
 }
 
@@ -134,3 +162,134 @@ playtesttone(float freq, float duration) {
   return 1;
 }
 
+static int
+loadoggbuffer(const char *path, ALuint *outbuf) {
+  int channels, samplerate, samples;
+  short *pcm;
+  ALenum format;
+
+  pcm = NULL;
+  samples = stb_vorbis_decode_filename(path, &channels, &samplerate, &pcm);
+  if (samples < 0 || !pcm) {
+    fprintf(stderr, "loadoggbuffer: failed to decode file at %s\n", path);
+    return 0;
+  }
+  format = (channels == 1) ? AL_FORMAT_MONO16 : AL_FORMAT_STEREO16;
+  alGenBuffers(1, outbuf);
+  if (alcheckerror("alGenBuffers")) {
+    free(pcm);
+    return 0;
+  }
+
+  /* XXX: stb_vorbis_decode_filename returns frames not shorts,
+   * multiply by channel count for the correct byte size to feed
+   * alBufferData. If the audio is garbled, this is the likely
+   * culprit. */
+  alBufferData(*outbuf, format, pcm,
+      (ALsizei)((size_t)samples * (size_t)channels * sizeof(short)),
+      samplerate);
+  free(pcm);
+  if (alcheckerror("alBufferData")) {
+    alDeleteBuffers(1, outbuf);
+    return 0;
+  }
+  return 1;
+}
+
+static int
+loopvoiceload(Loopvoice *v, const char *path) {
+  if (!loadoggbuffer(path, &v->buffer)) { return 0; }
+  alGenSources(1, &v->source);
+  if (alcheckerror("alGenSources")) {
+    alDeleteBuffers(1, &v->buffer);
+    return 0;
+  }
+  alSourcei(v->source, AL_BUFFER, (ALint)v->buffer);
+  alSourcei(v->source, AL_LOOPING, AL_TRUE);
+  v->loaded = 1;
+  return 1;
+}
+
+static void
+loopvoiceunload(Loopvoice *v) {
+  if (!v->loaded) { return; }
+  alSourceStop(v->source);
+  alDeleteSources(1, &v->source);
+  alDeleteBuffers(1, &v->buffer);
+  v->loaded = 0;
+}
+
+int
+almusicload(const char *path) {
+  if (!loopvoiceload(&bgm, path)) { return 0; }
+  alSourcei(bgm.source, AL_SOURCE_RELATIVE, AL_TRUE);
+  alSource3f(bgm.source, AL_POSITION, 0.0f, 0.0f, 0.0f);
+  almusicapply();
+  return 1;
+}
+
+void
+almusicunload() {
+  loopvoiceunload(&bgm);
+}
+
+void
+almusictoggle() {
+  playbgm = !playbgm;
+  almusicapply();
+}
+
+static void
+almusicapply() {
+  if (!bgm.loaded) { return; }
+  if (playbgm) { alSourcePlay(bgm.source); }
+  else { alSourcePause(bgm.source); }
+}
+
+int
+alsfxload(const char *path) {
+  /* TODO: Generalize this later */
+  if (!loopvoiceload(&chop, path)) { return 0; }
+  alSourcef(chop.source, AL_REFERENCE_DISTANCE, SFXREFDIST);
+  alSourcef(chop.source, AL_ROLLOFF_FACTOR, SFXROLLOFF);
+  return 1;
+}
+
+int
+alsfxunload() {
+  /* TODO: Generalize this later */
+  loopvoiceunload(&chop);
+  return 1;
+}
+
+void
+alsfxplay(float x, float y, float z) {
+  ALint state;
+  /* TODO: Generalize this later */
+  if (!chop.loaded) { return; }
+  alSource3f(chop.source, AL_POSITION, x, y, z);
+  alGetSourcei(chop.source, AL_SOURCE_STATE, &state);
+  if (state != AL_PLAYING) { alSourcePlay(chop.source); }
+}
+
+void
+alsfxstop() {
+  /* TODO: Generalize this later */
+  if (!chop.loaded) { return; }
+  alSourceStop(chop.source);
+}
+
+void
+alsetlistener(float x, float y, float z, float yaw, float pitch) {
+  ALfloat orient[6];
+
+  /* Derive the forward vector the same way gfxgl does */
+  /* If this sounds like it's panned backwards, negate fx/fz */
+  orient[0] = -sinf(yaw) * cosf(pitch);
+  orient[1] = sinf(pitch);
+  orient[2] = -cosf(yaw) * cosf(pitch);
+  orient[3] = 0.0f; orient[4] = 1.0f; orient[5] = 0.0f;
+
+  alListener3f(AL_POSITION, x, y, z);
+  alListenerfv(AL_ORIENTATION, orient);
+}
