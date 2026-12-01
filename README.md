@@ -4,6 +4,8 @@ stb is sourced as a submodule. Be sure to `git clone --recursive` as you
 clone this repo, or if you already have,
 `git submodule update --init --recursive`.
 
+External dependencies include: `openal-soft`.
+
 ```
 $ gcc -o nob nob.c
 $ ./nob

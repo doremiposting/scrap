@@ -20,6 +20,7 @@
 #define OALSAMPLERATE 44100
 /* TODO: Can't we anchor this to M_PI instead? */
 #define OALTWOPI 6.283185307179586f
+/* TODO: We should have per-object or per-sound distances in the future. */
 #define SFXREFDIST 2.0f
 #define SFXROLLOFF 1.0f
 
@@ -178,6 +179,12 @@ loadoggbuffer(const char *path, ALuint *outbuf) {
     return 0;
   }
   format = (channels == 1) ? AL_FORMAT_MONO16 : AL_FORMAT_STEREO16;
+  if (channels > 1) {
+    fprintf(stderr,
+        "loadoggbuffer: %s has %d-many channels and OpenAL cannot "
+        "apply distance attenuation or panning to non-mono buffers.\n",
+        path, channels);
+  }
   alGenBuffers(1, outbuf);
   if (alcheckerror("alGenBuffers")) {
     free(pcm);
@@ -251,24 +258,29 @@ almusicapply() {
 
 int
 alsfxload(const char *path) {
-  int handle;
-  if (voicecnt >= SFXMAXVOICES) {
-    fprintf(stderr, "alsfxload: voice table full (have %d, max %d)\n",
-        voicecnt, SFXMAXVOICES);
-    return -1;
+  int handle, i;
+  handle = -1;
+  for (i = 0; i < voicecnt; i++) {
+    if (!voices[i].loaded) { handle = i; break; }
+  }
+  if (handle < 0) {
+    if (voicecnt >= SFXMAXVOICES) {
+      fprintf(stderr, "alsfxload: voice table full (have %d, max %d)\n",
+          voicecnt, SFXMAXVOICES);
+      return -1;
+    }
+    handle = voicecnt++;
   }
   handle = voicecnt;
   if (!loopvoiceload(&voices[handle], path)) { return -1; }
   alSourcef(voices[handle].source, AL_REFERENCE_DISTANCE, SFXREFDIST);
   alSourcef(voices[handle].source, AL_ROLLOFF_FACTOR, SFXROLLOFF);
-  voicecnt++;
   return handle;
 }
 
 void
 alsfxunload(int handle) {
-  /* TODO: This needs to account for holes, moving existing voices
-   * around, etc. */
+  if (handle < 0 || handle >= voicecnt) { return; }
   loopvoiceunload(&voices[handle]);
 }
 

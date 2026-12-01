@@ -51,6 +51,14 @@ extern double nowfps;
 #define LAMPBULBOFFY 3.55f
 #define LAMPBULBOFFZ -4.68f
 
+/* XXX: Delete me later, for testing only */
+void
+lampbulbpos(float *x, float *y, float *z) {
+  *x = lamppost->x + LAMPBULBOFFX;
+  *y = lamppost->y + LAMPBULBOFFY;
+  *z = lamppost->z + LAMPBULBOFFZ;
+}
+
 typedef enum { BAR_FILL, BAR_DRAIN } Bardir;
 
 static int promptvisible;
