@@ -30,7 +30,7 @@ void drawmesh(const Mesh *m);
 void render();
 
 /* XXX: Delete me later, for testing only */
-void lampbulbpos(float *x, float *y, float *z);
+int lampbulbpos(float *x, float *y, float *z);
 
 void dropselecteditem();
 void cyclelighting();

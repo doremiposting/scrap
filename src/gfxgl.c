@@ -13,12 +13,10 @@
 #include "gfxtex.h"
 #include "gpinventory.h"
 #include "gpworldspawn.h"
+#include "gplevel.h"
 
 Mesh *tp;
-Visent *box;
-Visent *tree;
 Mesh *lanternmesh;
-Visent *lamppost;
 int wiremesh;
 int animate;
 int showcoll;
@@ -52,11 +50,15 @@ extern double nowfps;
 #define LAMPBULBOFFZ -4.68f
 
 /* XXX: Delete me later, for testing only */
-void
+int
 lampbulbpos(float *x, float *y, float *z) {
+  Visent *lamppost;
+  lamppost = lvlent("lamppost");
+  if (!lamppost) { return 0; }
   *x = lamppost->x + LAMPBULBOFFX;
   *y = lamppost->y + LAMPBULBOFFY;
   *z = lamppost->z + LAMPBULBOFFZ;
+  return 1;
 }
 
 typedef enum { BAR_FILL, BAR_DRAIN } Bardir;
@@ -149,9 +151,10 @@ worldtoscreen(float wx, float wy, float wz, float *sx, float *sy) {
 void
 glinit() {
   GLint maxlights;
-  float footoff;
   const GLfloat lanterncol[4] = { 1.0f, 0.85f, 0.5f, 1.0f };
+  /*
   const GLfloat lampcol[4] = { 0.95f, 0.95f, 0.85f, 1.0f };
+  */
   const GLfloat suncol[4] = { 1.0f, 0.98f, 0.9f, 1.0f };
   glGetIntegerv(GL_MAX_LIGHTS, &maxlights);
   fprintf(stderr, "Max lights: %u\n", maxlights);
@@ -168,45 +171,21 @@ glinit() {
   playerbuildup("assets/pill.obj");
   playermove2(3, 3, 3);
   terrbuildup();
-  box = newnttfrommesh(buildabox(1.0f, 1.0f, 1.0f));
-  nttmove2(box, 2.0, 1.3f, 0.0f);
-  box->shape.kind = SHAPE_AABB;
-  box->shape.aabb.hx = 1.0f;
-  box->shape.aabb.hy = 1.0f;
-  box->shape.aabb.hz = 1.0f;
-  regstatic(box);
-  tree = newnttfrommesh(loadobj("assets/tree.obj"));
-  nttmove2(tree, -5.0f, 0.0f, -2.0f);
-  tree->shape.kind = SHAPE_AABB;
-  tree->shape.aabb.hx = 0.42f;
-  tree->shape.aabb.hy = 2.25f;
-  tree->shape.aabb.hz = 0.42f;
-  tree->shape.offx = 0.0f;
-  tree->shape.offy = 2.0f;
-  tree->shape.offz = 0.0f;
-  regstatic(tree);
   lanternmesh = loadobj("assets/badlantern.obj");
-  lamppost = newnttfrommesh(loadobj("assets/badlamp.obj"));
-  footoff = meshfootoffset(lamppost->m);
-  nttmove2(lamppost, LAMPPOSTX, footoff, LAMPPOSTZ);
-  lamppost->shape.kind = SHAPE_AABB;
-  lamppost->shape.aabb.hx = 0.36f;
-  lamppost->shape.aabb.hy = footoff;
-  lamppost->shape.aabb.hz = 0.36f;
-  lamppost->shape.offy = 0.0f;
-  regstatic(lamppost);
   glLightfv(GL_LIGHT1, GL_DIFFUSE, lanterncol);
   glLightfv(GL_LIGHT1, GL_SPECULAR, lanterncol);
   glLightf(GL_LIGHT1, GL_CONSTANT_ATTENUATION, 1.0f);
   glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, 0.2f);
   glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, 0.3f);
   claimlightslot("lantern", maxlights);
+  /*
   glLightfv(GL_LIGHT2, GL_DIFFUSE, lampcol);
   glLightfv(GL_LIGHT2, GL_SPECULAR, lampcol);
   glLightf(GL_LIGHT2, GL_CONSTANT_ATTENUATION, 1.0f);
   glLightf(GL_LIGHT2, GL_LINEAR_ATTENUATION, 0.07f);
   glLightf(GL_LIGHT2, GL_QUADRATIC_ATTENUATION, 0.04f);
   claimlightslot("lamppost", maxlights);
+  */
   glLightfv(GL_LIGHT0, GL_DIFFUSE, suncol);
   if (!itemloadtable("assets/items.def", PACKID_BASE)) {
     fprintf(stderr, "glinit: failed to load item definitions\n");
@@ -214,7 +193,6 @@ glinit() {
   if (!loadinteractdefs("assets/interact.def")) {
     fprintf(stderr, "glinit: failed to load interactables definitions\n");
   }
-  regntrct(tree, INTERACT_TREE);
   if (ttfbuildatlas(&hudfont, "assets/lib.ttf", 24.0f)) {
     fprintf(stderr, "glinit: filed to build HUD font atlas\n");
   }
@@ -224,13 +202,7 @@ void
 glkill() {
   terrteardown();
   ttffreeatlas(&hudfont);
-  unregstatic(lamppost);
-  killntt(lamppost);
   killmesh(lanternmesh);
-  unregstatic(tree);
-  killntt(tree);
-  unregstatic(box);
-  killntt(box);
   playerteardown(P->id);
   killmesh(tp);
 }
@@ -461,6 +433,29 @@ drawhud() {
   glPopAttrib();
 }
 
+static void
+drawstatics() {
+  int i;
+  Visent *v;
+  for (i = 0; i < staticnttcnt; i++) {
+    v = staticentities[i];
+    glPushMatrix();
+    glTranslatef(v->x, v->y, v->z);
+    glRotatef(v->pitch * (float)(180/M_PI), 1.0f, 0.0f, 0.0f);
+    glRotatef(v->yaw * (float)(180/M_PI), 0.0f, 1.0f, 0.0f);
+    glRotatef(v->roll * (float)(180/M_PI), 0.0f, 0.0f, 1.0f);
+    glColor3f(0.6f, 0.6f, 0.6f);
+    drawmesh(v->m);
+    if (wiremesh) {
+      glColor3f(0, 0, 0);
+      glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+      drawmesh(v->m);
+      glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    }
+    glPopMatrix();
+  }
+}
+
 void
 render() {
   Visent *promptntt;
@@ -468,6 +463,7 @@ render() {
   const char *pickupname;
   unsigned int pickupqty;
   int wi;
+  float bx, by, bz;
   const Worlditem *w;
   static float spin = 0.0f;
   static float tpdx = 0.05f;
@@ -493,7 +489,6 @@ render() {
   } else {
     glEnable(GL_LIGHTING);
     glEnable(GL_LIGHT1);
-    glEnable(GL_LIGHT2);
     glLightfv(GL_LIGHT0, GL_POSITION, sundir);
     if (lightmode == LIGHT_DAY) {
       glEnable(GL_LIGHT0);
@@ -501,6 +496,17 @@ render() {
     } else {
       glDisable(GL_LIGHT0);
       glLightModelfv(GL_LIGHT_MODEL_AMBIENT, nightambient);
+    }
+    if (lampbulbpos(&bx, &by, &bz)) {
+      glEnable(GL_LIGHT2);
+      glPushMatrix();
+      glTranslatef(bx, by, bz);
+      glLightfv(GL_LIGHT2, GL_POSITION, lightorigin);
+      glPopMatrix();
+      /* XXX: Delete me later, for testing only */
+      fprintf(stderr, "lampbulb light is ON\n");
+    } else {
+      glDisable(GL_LIGHT2);
     }
   }
   promptvisible = ntrctprompt(&promptntt, &promptlabel);
@@ -547,45 +553,7 @@ render() {
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
   }
   glPopMatrix();
-  glPushMatrix();
-  glColor3f(0.8f, 0.4f, 0.2f);
-  glTranslatef(box->x, box->y, box->z);
-  drawmesh(box->m);
-  if (wiremesh) {
-    glColor3f(0,0,0);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-    drawmesh(box->m);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-  }
-  glPopMatrix();
-  glPushMatrix();
-  glColor3f(0.45f, 0.3f, 0.15f);
-  glTranslatef(tree->x, tree->y, tree->z);
-  drawmesh(tree->m);
-  if (wiremesh) {
-    glColor3f(0,0,0);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-    drawmesh(tree->m);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-  }
-  glPopMatrix();
-  glPushMatrix();
-  glColor3f(0.2f, 0.2f, 0.22f);
-  glTranslatef(lamppost->x, lamppost->y, lamppost->z);
-  drawmesh(lamppost->m);
-  if (wiremesh) {
-    glColor3f(0,0,0);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-    drawmesh(lamppost->m);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-  }
-  if (lightmode != LIGHT_FULLBRIGHT) {
-    glPushMatrix();
-    glTranslatef(LAMPBULBOFFX, LAMPBULBOFFY, LAMPBULBOFFZ);
-    glLightfv(GL_LIGHT2, GL_POSITION, lightorigin);
-    glPopMatrix();
-  }
-  glPopMatrix();
+  drawstatics();
   for (wi = 0; wi < worlditemcnt(); wi++) {
     w = worlditemat(wi);
     glPushMatrix();

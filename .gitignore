@@ -7,5 +7,6 @@ scrap*
 build/*.o
 assets/*.ttf
 assets/*.ogg
+assets/*.lvl
 *.swp
 .DS_Store

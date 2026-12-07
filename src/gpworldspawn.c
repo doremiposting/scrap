@@ -34,6 +34,7 @@ spawnworlditem(unsigned int itemid, unsigned int quantity,
     float x, float y, float z) {
   const Item *it;
   Visent *ntt;
+  Mesh *m;
   if (worlditemcount >= MAXWORLDITEMS) {
     fprintf(stderr, "spawnworlditem: MAXWORLDITEMS exceeded\n");
     return NULL;
@@ -44,7 +45,19 @@ spawnworlditem(unsigned int itemid, unsigned int quantity,
     return NULL;
   }
   /* XXX: We'll want to start caching models later on as we scale this up. */
-  ntt = newnttfrommesh(loadobj(it->modelfp));
+  m = loadobj(it->modelfp);
+  if (!m) {
+    fprintf(stderr, "spawnworlditem: failed to load obj file for %s\n",
+        it->modelfp);
+    return NULL;
+  }
+  ntt = newnttfrommesh(m);
+  if (!ntt) {
+    fprintf(stderr, "spawnworlditem: failed to create entity for %s\n",
+        it->modelfp);
+    killmesh(m);
+    return NULL;
+  }
   nttmove2(ntt, x, y, z);
   ntt->shape.kind = SHAPE_NONE;
   worlditems[worlditemcount].ntt = ntt;
@@ -64,6 +77,15 @@ Worlditem *
 worlditemat(int idx) {
   if (idx < 0 || idx >= worlditemcount) { return NULL; }
   return &worlditems[idx];
+}
+
+void
+worlditemclear() {
+  int i;
+  for (i = 0; i < worlditemcount; i++) {
+    killntt(worlditems[i].ntt);
+  }
+  worlditemcount = 0;
 }
 
 void

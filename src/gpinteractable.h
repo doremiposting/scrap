@@ -53,8 +53,10 @@ typedef struct {
 int ntrctisactive();
 float ntrctprogress();
 int loadinteractdefs(const char *fn);
+int ntrctflvrbyname(const char *nm);
+void ntrctclear();
 void ntrctloadsfx();
-void regntrct(Visent *ntt, Interactflvr type);
+int regntrct(Visent *ntt, Interactflvr type);
 void ntrcttoggle();
 void ntrctcancel();
 void ntrctupdate(double dt);

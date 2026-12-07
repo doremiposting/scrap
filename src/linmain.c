@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 #include <float.h>
 
@@ -17,8 +18,12 @@
 #include "gpinteractable.h"
 #include "gpworldspawn.h"
 #include "gpsave.h"
+#include "gplevel.h"
 
 #define SAVEFILE "save0.scr"
+#define STARTLVL "assets/field01.lvl"
+#define DEVLVL "assets/devroom.lvl"
+#define SPAWNMARKER "start"
 
 #define UNUSED(x) (void)(x)
 #define GETNS(ts) (clock_gettime(CLOCK_MONOTONIC, &ts))
@@ -43,6 +48,7 @@ struct timespec tthen, tnow;
 double nowfps;
 long long dtns, physat;
 int perfstat;
+static const char *curlevel;
 
 static int visattribs[] = {
   GLX_RGBA,
@@ -53,6 +59,22 @@ static int visattribs[] = {
   GLX_BLUE_SIZE, 8,
   None
 };
+
+static void
+loadlevel(const char *fn, int respawn) {
+  const Lvlmarker *m;
+  curlevel = fn;
+  if (lvlload(fn) < 0 && lvlzone()[0] == '\0' && strcmp(fn, DEVLVL) != 0) {
+    fprintf(stderr, "loadlevel @ linmain.c: %s unusable, falling back to devroom\n", fn);
+    lvlload(DEVLVL);
+  }
+  if (!respawn) { return; }
+  m = lvlmarker(SPAWNMARKER);
+  if (m) {
+    playermove2(m->x, m->y + P->foot, m->z);
+    P->yaw = m->yaw;
+  }
+}
 
 void
 x11init() {
@@ -135,6 +157,7 @@ main(int argc, char *argv[]) {
   srand((unsigned)time(NULL));
   staticsinit();
   x11init();
+  loadlevel(STARTLVL, 1);
   buildevtbl();
   glreshape(WWIDTH, WHEIGHT);
   while (!doexit) {
@@ -224,6 +247,9 @@ main(int argc, char *argv[]) {
               if (loadgame(SAVEFILE)) {
                 fprintf(stderr, "loaded %s\n", SAVEFILE);
               }
+              break;
+            case XK_F1:
+              if (curlevel) { loadlevel(curlevel, 0); }
               break;
             }
             break;
@@ -317,6 +343,7 @@ main(int argc, char *argv[]) {
     }
   }
   killevtbl();
+  lvlunload();
   x11kill();
   fprintf(stderr, "\rDone.                                                        \n");
   fprintf(stderr, "Framerates: best: %.2f, worst: %.2f\n", bestfps, worstfps);

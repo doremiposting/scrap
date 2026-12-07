@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <float.h>
+#include <math.h>
 
 #include "gfxmesh.h"
 #include "gfxobj.h"
@@ -179,4 +180,25 @@ void
 killmesh(Mesh *m) {
   free(m->v);
   free(m);
+}
+
+void
+meshyawbounds(const Mesh *m, float yaw, float mn[3], float mx[3]) {
+  size_t i;
+  float c, s, x, y, z;
+  if (m->cnt == 0) {
+    mn[0] = mn[1] = mn[2] = mx[0] = mx[1] = mx[2] = 0.0f;
+    return;
+  }
+  c = cosf(yaw); s = sinf(yaw);
+  mn[0] = mn[1] = mn[2] = FLT_MAX;
+  mx[0] = mx[1] = mx[2] = -FLT_MAX;
+  for (i = 0; i < m->cnt; i++) {
+    x = m->v[i].x * c + m->v[i].z * s;
+    y = m->v[i].y;
+    z = -m->v[i].x * s + m->v[i].z * c;
+    if (x < mn[0]) { mn[0] = x; } if (x > mx[0]) { mx[0] = x; }
+    if (y < mn[1]) { mn[1] = y; } if (y > mx[1]) { mx[1] = y; }
+    if (z < mn[0]) { mn[0] = z; } if (z > mx[0]) { mx[0] = z; }
+  }
 }

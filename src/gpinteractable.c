@@ -34,8 +34,27 @@ static const Fielddef interactdeffields[] = {
 static Interactdef interactdefs[INTERACT_END];
 static int ndefs;
 
-static const
-Interactdef *
+int
+ntrctflvrbyname(const char *nm) {
+  int i;
+  for (i = 0; i < INTERACT_END; i++) {
+    if (!strcmp(nm, interactnames[i])) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+void
+ntrctclear() {
+  ntrctcancel();
+  /* stale ntt->NULL will crash loudly and not fail silently */
+  memset(ntrcts, 0, sizeof(ntrcts));
+  ntrctcnt = 0;
+}
+
+static
+const Interactdef *
 finddef(Interactflvr type) {
   int i;
   for (i = 0; i < ndefs; i++) {
@@ -108,19 +127,19 @@ ntrctprogress() {
   return ntrcts[activeidx].tickaccum / ntrcts[activeidx].def->tickinterval;
 }
 
-void
+int
 regntrct(Visent *ntt, Interactflvr type) {
   Interactable *in;
   const Interactdef *def;
   if (ntrctcnt >= MAXINTERACTABLES) {
     fprintf(stderr, "Couldn't register new interactable, maximum reached!\n");
-    return;
+    return 0;
   }
   def = finddef(type);
   if (!def) {
     fprintf(stderr, "regntrct: no definition loaded for interactable type %d\n",
         type);
-    return;
+    return 0;
   }
   in = &ntrcts[ntrctcnt++];
   in->ntt = ntt;
@@ -128,6 +147,7 @@ regntrct(Visent *ntt, Interactflvr type) {
   in->def = def;
   in->tickaccum = 0.0f;
   in->channeling = 0;
+  return 1;
 }
 
 static int

@@ -20,6 +20,7 @@ Visent * spawnworlditem(unsigned int itemid, unsigned int quantity,
 int worlditemcnt();
 const Worlditem * worlditemat(int idx);
 void despawnworlditem(int idx);
+void worlditemclear();
 int pickupnearest();
 int worlditemprompt(Visent **outntt, const char **outname,
     unsigned int *outqty);
