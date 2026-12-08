@@ -84,6 +84,9 @@ main(int argc, char *argv[]) {
   compilefile("src/gpchar.c", "build/gpchar.o");
 
   boilerplate();
+  compilefile("src/gpnpc.c", "build/gpnpc.o");
+
+  boilerplate();
   compilefile("src/gfxprim.c", "build/gfxprim.o");
 
   boilerplate();
@@ -129,7 +132,7 @@ main(int argc, char *argv[]) {
     "build/gfxgl.o", "build/event.o", "build/gpplayer.o", "build/gfxobj.o", "build/gpchar.o",
     "build/gfxterrain.o", "build/linmain.o", "build/gfxprim.o", "build/gpcoll.o",
     "build/gfxttf.o", "build/gpinteractable.o", "build/gpsave.o", "build/gplevel.o",
-    "build/gptable.o", "build/gpinventory.o", "build/gfxtex.o",
+    "build/gptable.o", "build/gpinventory.o", "build/gfxtex.o", "build/gpnpc.o",
     "build/gpworldspawn.o", "build/sfxal.o"
     );
 	if (!cmd_run(&cmd)) { return 1; }

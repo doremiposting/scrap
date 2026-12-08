@@ -308,7 +308,7 @@ levelcollide(const char *args, int lineno) {
   if (!v) {
     return lvlerr(lineno, "collide: no such entity");
   }
-  v->shape.kind + SHAPE_AABB;
+  v->shape.kind = SHAPE_AABB;
   v->shape.aabb.hx = hx; v->shape.aabb.hy = hy; v->shape.aabb.hz = hz;
   v->shape.offx = ox; v->shape.offy = oy; v->shape.offz = oz;
   return 0;
