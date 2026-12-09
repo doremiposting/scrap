@@ -19,11 +19,14 @@
 #include "gpworldspawn.h"
 #include "gpsave.h"
 #include "gplevel.h"
+#include "gpclock.h"
+#include "gpnpc.h"
 
 #define SAVEFILE "save0.scr"
 #define STARTLVL "assets/field01.lvl"
 #define DEVLVL "assets/devroom.lvl"
 #define SPAWNMARKER "start"
+#define NPCFILE "assets/npcs.def"
 
 #define UNUSED(x) (void)(x)
 #define GETNS(ts) (clock_gettime(CLOCK_MONOTONIC, &ts))
@@ -158,6 +161,8 @@ main(int argc, char *argv[]) {
   staticsinit();
   x11init();
   loadlevel(STARTLVL, 1);
+  clockinit(CLOCKSTART);
+  npcload(NPCFILE);
   buildevtbl();
   glreshape(WWIDTH, WHEIGHT);
   while (!doexit) {
@@ -250,6 +255,14 @@ main(int argc, char *argv[]) {
               break;
             case XK_F1:
               if (curlevel) { loadlevel(curlevel, 0); }
+              npcload(NPCFILE);
+              break;
+            case XK_F3:
+              clockskip(60.0);
+              break;
+            case XK_F12:
+              clocksetscale(clockscale() == CLOCKSCALE ? CLOCKFFSCALE
+                  : CLOCKSCALE);
               break;
             }
             break;
@@ -328,6 +341,8 @@ main(int argc, char *argv[]) {
     }
     dt = (((double)tnow.tv_sec - (double)tthen.tv_sec) + ((double)tnow.tv_nsec - (double)tthen.tv_nsec)/1000000000.0);
     handleglobalevents(dt);
+    clockupdate(dt);
+    npcupdate();
     GETNS(tthen);
     alsetlistener(P->view->x, P->view->y, P->view->z,
         P->view->yaw, P->view->pitch);
@@ -343,6 +358,7 @@ main(int argc, char *argv[]) {
     }
   }
   killevtbl();
+  npcunload();
   lvlunload();
   x11kill();
   fprintf(stderr, "\rDone.                                                        \n");

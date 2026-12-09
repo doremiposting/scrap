@@ -1,11 +1,15 @@
 #ifndef GPNPC_H
 #define GPNPC_H
 
+#include "gpchar.h"
 #include "gplevel.h"
+#include "gpclock.h"
 
-#define MINSPERWEEK (7 * 24 * 60)
+#define NPCVERSION 1
+#define MAXSCHEDPATH 8
 #define MAXSCHEDPATH 8
 #define MAXSCHEDENTS 48
+#define MAXNPCS 32
 
 typedef struct {
   unsigned short start;
@@ -21,6 +25,15 @@ typedef struct {
   Schedent sched[MAXSCHEDENTS];
   int schedcnt;
   Visent *ntt;
+  float foot;
+  int lastent; /* active entry index last frame, -1 means none */
+  int warned; /* unplaceable this entry; reset on entry change */
 } Npc;
+
+int npcload(const char *fn);
+void npcunload();
+void npcupdate();
+int npccnt();
+const Npc * npcat(int idx);
 
 #endif /* GPNPC_H */

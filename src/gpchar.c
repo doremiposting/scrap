@@ -27,17 +27,16 @@ Visent *
 newnttfrommesh(Mesh *m) {
   Visent *v;
   v = calloc(1, sizeof(Visent));
+  if (!v) { return NULL; }
   v->m = m;
-  v->x = v->y = v->z = 0;
-  v->pitch = v->yaw = v->roll = 0;
-  v->shape.kind = SHAPE_NONE;
   return v;
 }
 
 void
 killntt(Visent *v) {
+  if (!v) { return; }
   if (v->m) { killmesh(v->m); }
-  if (v) { free(v); }
+  free(v);
 }
 
 void

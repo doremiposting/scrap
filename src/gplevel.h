@@ -11,6 +11,13 @@
 #define LVLTITLELEN 64
 #define MAXLVLENTS 128
 #define MAXMARKERS 32
+#define LVLASSETDIR "assets/"
+/* some helper macros for string lengths in sscanf() */
+/* XXX: two levels of macro argument expands before # stringifies */
+#define STR(x) #x
+#define XSTR(x) STR(x)
+#define NAMEFMT "%" XSTR(LVLNAMEMAX) "s"
+#define PATHFMT "%" XSTR(LVLPATHMAX) "s"
 
 typedef enum {
   LENT_STATIC,

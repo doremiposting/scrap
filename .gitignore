@@ -8,6 +8,5 @@ build/*.o
 assets/*.ttf
 assets/*.ogg
 assets/*.lvl
-assets/*.npc
 *.swp
 .DS_Store

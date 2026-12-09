@@ -9,16 +9,8 @@
 #include "gpworldspawn.h"
 #include "gpinventory.h"
 
-#define LINELEN 256
-#define LVLASSETDIR "assets/"
 #define DEG2RAD ((float)(M_PI/180.0))
-
-/* some helper macros for string lengths in sscanf() */
-/* XXX: two levels of macro argument expands before # stringifies */
-#define STR(x) #x
-#define XSTR(x) STR(x)
-#define NAMEFMT "%" XSTR(LVLNAMEMAX) "s"
-#define PATHFMT "%" XSTR(LVLPATHMAX) "s"
+#define LINELEN 256
 
 typedef int (*Lvlhandler)(const char *args, int lineno);
 
@@ -136,7 +128,7 @@ placemesh(Mesh *m, float x, float y, float z,
   v->shape.aabb.hx = (mx[0] - mn[0]) * 0.5f;
   v->shape.aabb.hy = (mx[1] - mn[1]) * 0.5f;
   v->shape.aabb.hz = (mx[2] - mn[2]) * 0.5f;
-  if (regstatic(v) < 0) {
+  if (!(regstatic(v))) {
     killntt(v);
     lvlerr(lineno, "static table full (MAX_STATICS)");
     return NULL;
@@ -289,7 +281,6 @@ levelbox(const char *args, int lineno) {
   }
   v = placemesh(m, x, y, z, 0.0f, 0.0f, 0.0f, lineno);
   if (!v) {
-    killmesh(m);
     return -1;
   }
   return addent(name, LENT_STATIC, v, lineno);
@@ -379,6 +370,7 @@ lvlunload() {
   entcnt = 0;
   markercnt = 0;
   zone[0] = '\0';
+  title[0] = '\0';
 }
 
 const char * lvlzone() { return zone; }

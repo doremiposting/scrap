@@ -1,6 +1,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stddef.h>
+#include <string.h>
 #include <GL/gl.h>
 #include <GL/glu.h>
 #include "gfxgl.h"
@@ -14,6 +15,8 @@
 #include "gpinventory.h"
 #include "gpworldspawn.h"
 #include "gplevel.h"
+#include "gpclock.h"
+#include "gpnpc.h"
 
 Mesh *tp;
 Mesh *lanternmesh;
@@ -39,6 +42,7 @@ extern double nowfps;
 #define INVPANELY 100.0f
 #define INVICONSZ 32.0f
 #define INVROWGAP 6.0f
+#define CLOCKMARGIN 10.0f
 
 #define LANTERNSIDEX 0.9f
 #define LANTERNSIDEY 0.0f
@@ -424,6 +428,12 @@ drawhud() {
   if (invisopen()) {
     drawinventory();
   }
+  clockfmt(buf, sizeof(buf));
+  if (clockscale() != CLOCKSCALE) {
+    snprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), " (x%.0f)", clockscale());
+  }
+  drawtxtwshadow(&hudfont, (float)scrw - ttftextw(&hudfont, buf) - CLOCKMARGIN,
+      (float)scrh - CLOCKMARGIN, buf);
   drawgizmo();
   glEnable(GL_DEPTH_TEST);
   glMatrixMode(GL_MODELVIEW);
@@ -434,25 +444,38 @@ drawhud() {
 }
 
 static void
+drawvisent(const Visent *v, float r, float g, float b) {
+  glPushMatrix();
+  glTranslatef(v->x, v->y, v->z);
+  glRotatef(v->pitch * (float)(180/M_PI), 1.0f, 0.0f, 0.0f);
+  glRotatef(v->yaw * (float)(180/M_PI), 0.0f, 1.0f, 0.0f);
+  glRotatef(v->roll * (float)(180/M_PI), 0.0f, 0.0f, 1.0f);
+  glColor3f(r, g, b);
+  drawmesh(v->m);
+  if (wiremesh) {
+    glColor3f(0, 0, 0);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    drawmesh(v->m);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+  }
+  glPopMatrix();
+}
+
+static void
 drawstatics() {
   int i;
-  Visent *v;
   for (i = 0; i < staticnttcnt; i++) {
-    v = staticentities[i];
-    glPushMatrix();
-    glTranslatef(v->x, v->y, v->z);
-    glRotatef(v->pitch * (float)(180/M_PI), 1.0f, 0.0f, 0.0f);
-    glRotatef(v->yaw * (float)(180/M_PI), 0.0f, 1.0f, 0.0f);
-    glRotatef(v->roll * (float)(180/M_PI), 0.0f, 0.0f, 1.0f);
-    glColor3f(0.6f, 0.6f, 0.6f);
-    drawmesh(v->m);
-    if (wiremesh) {
-      glColor3f(0, 0, 0);
-      glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-      drawmesh(v->m);
-      glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    }
-    glPopMatrix();
+    drawvisent(staticentities[i], 0.6f, 0.6f, 0.6f);
+  }
+}
+
+static void
+drawnpcs() {
+  int i;
+  const Npc *n;
+  for (i = 0; i < npccnt(); i++) {
+    n = npcat(i);
+    if (n->ntt) { drawvisent(n->ntt, 0.9f, 0.7f, 0.5f); }
   }
 }
 
@@ -474,12 +497,12 @@ render() {
   static int tpmx = 1;
   static int tpmy = 1;
   static float tprad = 0.75f;
+  static int once = 1; /* XXX: Delete me later when lampbulb things are figured out. */
+  once = 1;
   glClearColor(0.39f, 0.58f, 0.92f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glMatrixMode(GL_MODELVIEW);
   glLoadIdentity();
-  /* XXX: This one's for managing scale a little */
-  /* glTranslatef(0.0f, 0.0f, -12.0f); */
   glPushMatrix();
   glRotatef(P->view->pitch * (float)(180/M_PI), 1.0f, 0.0f, 0.0f);
   glRotatef(P->view->yaw * (float)(180/M_PI), 0.0f, 1.0f, 0.0f);
@@ -498,14 +521,22 @@ render() {
       glLightModelfv(GL_LIGHT_MODEL_AMBIENT, nightambient);
     }
     if (lampbulbpos(&bx, &by, &bz)) {
+      /* XXX: Delete me later, for testing only */
+      /* XXX: While we still need this, it should be if once and GL_LIGHT2 enabled. */
+      if (once) {
+        fprintf(stderr, "render: warning lampbulb light is ON\n");
+        once = 0;
+      }
+      /* XXX: Warning should be enough, don't actually do lampbulb things. */
+      /*
       glEnable(GL_LIGHT2);
       glPushMatrix();
       glTranslatef(bx, by, bz);
       glLightfv(GL_LIGHT2, GL_POSITION, lightorigin);
       glPopMatrix();
-      /* XXX: Delete me later, for testing only */
-      fprintf(stderr, "lampbulb light is ON\n");
+      */
     } else {
+      if (!once) { once = 1; }
       glDisable(GL_LIGHT2);
     }
   }
@@ -554,6 +585,7 @@ render() {
   }
   glPopMatrix();
   drawstatics();
+  drawnpcs();
   for (wi = 0; wi < worlditemcnt(); wi++) {
     w = worlditemat(wi);
     glPushMatrix();

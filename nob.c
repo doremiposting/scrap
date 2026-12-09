@@ -84,7 +84,11 @@ main(int argc, char *argv[]) {
   compilefile("src/gpchar.c", "build/gpchar.o");
 
   boilerplate();
+  cmd_append(&cmd, "-lm");
   compilefile("src/gpnpc.c", "build/gpnpc.o");
+
+  boilerplate();
+  compilefile("src/gpclock.c", "build/gpclock.o");
 
   boilerplate();
   compilefile("src/gfxprim.c", "build/gfxprim.o");
@@ -128,11 +132,12 @@ main(int argc, char *argv[]) {
 	cmd_append(&cmd, CC, "-g", "-fPIE", "-pie", "-o", "scrap",
     "-lX11", "-L/opt/X11/lib/", "-lm", "-lGL", "-lGLX", "-lGLU",
     "-lopenal",
-   /* "-lasound", "-lmpg123", "-lpthread", */
+   /* "-lasound", "-lmpg123", "-lpthread", */\
+   "build/gpnpc.o", "build/gpclock.o",
     "build/gfxgl.o", "build/event.o", "build/gpplayer.o", "build/gfxobj.o", "build/gpchar.o",
     "build/gfxterrain.o", "build/linmain.o", "build/gfxprim.o", "build/gpcoll.o",
     "build/gfxttf.o", "build/gpinteractable.o", "build/gpsave.o", "build/gplevel.o",
-    "build/gptable.o", "build/gpinventory.o", "build/gfxtex.o", "build/gpnpc.o",
+    "build/gptable.o", "build/gpinventory.o", "build/gfxtex.o", 
     "build/gpworldspawn.o", "build/sfxal.o"
     );
 	if (!cmd_run(&cmd)) { return 1; }
