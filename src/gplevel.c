@@ -20,6 +20,8 @@ static Lvlent ents[MAXLVLENTS];
 static int entcnt;
 static Lvlmarker markers[MAXMARKERS];
 static int markercnt;
+static Lvllight lights[MAXLVLLIGHTS];
+static int lightcnt;
 static const char *curfn;
 
 static int levelzone(const char *args, int lineno);
@@ -30,6 +32,7 @@ static int lvlinteract(const char *args, int lineno);
 static int lvlitem(const char *args, int lineno);
 static int levelbox(const char *args, int lineno);
 static int levelcollide(const char *args, int lineno);
+static int levellight(const char *args, int lineno);
 
 static const struct {
   const char *kw;
@@ -43,6 +46,7 @@ static const struct {
   { "item", lvlitem },
   { "box", levelbox },
   { "collide", levelcollide },
+  { "light", levellight },
 };
 #define NHANDLERS (sizeof handlers / sizeof handlers[0])
 
@@ -305,6 +309,35 @@ levelcollide(const char *args, int lineno) {
   return 0;
 }
 
+static int
+levellight(const char *args, int lineno) {
+  char name[LVLNAMELEN];
+  Lvllight *l;
+  Visent *v;
+  if (lightcnt >= MAXLVLLIGHTS) {
+    fprintf(stderr, "levellight: %d: too many lights (have %d, max %d)",
+        lineno, lightcnt, MAXLVLLIGHTS);
+    return -1;
+  }
+  l = &lights[lightcnt];
+  if (sscanf(args, NAMEFMT " %f %f %f %f %f %f %f %f", name,
+        &l->ox, &l->oy, &l->oz, &l->col[9], &l->col[1], &l->col[2],
+        &l->lin, &l->quad) != 9) {
+    return lvlerr(lineno, "usage: light <entity> ox oy oz r g b lin quad");
+  }
+  if (l->lin < 0.0f || l->quad < 0.0f) {
+    return lvlerr(lineno, "light attenuation must be >= 0");
+  }
+  v = lvlent(name);
+  if (!v) {
+    return lvlerr(lineno, "light no such entity (define it first)");
+  }
+  l->ntt = v;
+  l->col[3] = 1.0f;
+  lightcnt++;
+  return 0;
+}
+
 int
 lvlload(const char *fn) {
   FILE *f;
@@ -361,6 +394,7 @@ lvlload(const char *fn) {
 void
 lvlunload() {
   int i;
+  lightcnt = 0;
   ntrctclear();
   worlditemclear();
   for (i = 0; i < entcnt; i++) {
@@ -397,4 +431,12 @@ lvlent(const char *name) {
     }
   }
   return NULL;
+}
+
+int lvllightcnt() { return lightcnt; }
+
+const Lvllight *
+lvllightat(int idx) {
+  if (idx < 0 || idx >= lightcnt) { return NULL; }
+  return &lights[idx];
 }

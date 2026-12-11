@@ -10,6 +10,7 @@
 #include <GL/glx.h>
 #include <GL/glext.h>
 
+#include "main.h"
 #include "gfxgl.h"
 #include "sfxal.h"
 #include "event.h"
@@ -28,7 +29,6 @@
 #define SPAWNMARKER "start"
 #define NPCFILE "assets/npcs.def"
 
-#define UNUSED(x) (void)(x)
 #define GETNS(ts) (clock_gettime(CLOCK_MONOTONIC, &ts))
 #define DIFFNS(start, end) \
       ((int64_t)((end).tv_sec - (start).tv_sec) * 1000000000LL + \
@@ -38,7 +38,6 @@ int screen;
 XWindowAttributes wa = {0};
 XSetWindowAttributes swa = {0};
 XVisualInfo *vi;
-XImage *i;
 Atom wmdelwin;
 GC gc;
 GLXContext glc;
@@ -162,7 +161,10 @@ main(int argc, char *argv[]) {
   x11init();
   loadlevel(STARTLVL, 1);
   clockinit(CLOCKSTART);
-  npcload(NPCFILE);
+  if (npcload(NPCFILE) < 0) {
+    fprintf(stderr, "main: %s loaded with errors\n", NPCFILE);
+  }
+  /* npcdump(); */
   buildevtbl();
   glreshape(WWIDTH, WHEIGHT);
   while (!doexit) {
@@ -255,7 +257,9 @@ main(int argc, char *argv[]) {
               break;
             case XK_F1:
               if (curlevel) { loadlevel(curlevel, 0); }
-              npcload(NPCFILE);
+              if (npcload(NPCFILE) < 0) {
+                fprintf(stderr, "main: %s reloaded but with errors\n", NPCFILE);
+              }
               break;
             case XK_F3:
               clockskip(60.0);

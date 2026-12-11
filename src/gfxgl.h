@@ -28,10 +28,6 @@ void glkill();
 void glreshape(int width, int height);
 void drawmesh(const Mesh *m);
 void render();
-
-/* XXX: Delete me later, for testing only */
-int lampbulbpos(float *x, float *y, float *z);
-
 void dropselecteditem();
 void cyclelighting();
 #endif /* GFXGL_H */

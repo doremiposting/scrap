@@ -7,7 +7,6 @@
 
 #define NPCVERSION 1
 #define MAXSCHEDPATH 8
-#define MAXSCHEDPATH 8
 #define MAXSCHEDENTS 48
 #define MAXNPCS 32
 
@@ -35,5 +34,6 @@ void npcunload();
 void npcupdate();
 int npccnt();
 const Npc * npcat(int idx);
+void npcdump();
 
 #endif /* GPNPC_H */

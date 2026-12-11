@@ -26,7 +26,7 @@ int showcoll;
 int lightmode;
 int scrw, scrh;
 TTFAtlas hudfont;
-static int worldlightslots;
+static GLint maxlights;
 
 extern double nowfps;
 
@@ -47,23 +47,12 @@ extern double nowfps;
 #define LANTERNSIDEX 0.9f
 #define LANTERNSIDEY 0.0f
 #define LANTERNSIDEZ 0.1f
-#define LAMPPOSTX 4.0f
-#define LAMPPOSTZ 3.0f
-#define LAMPBULBOFFX 1.6f
-#define LAMPBULBOFFY 3.55f
-#define LAMPBULBOFFZ -4.68f
 
-/* XXX: Delete me later, for testing only */
-int
-lampbulbpos(float *x, float *y, float *z) {
-  Visent *lamppost;
-  lamppost = lvlent("lamppost");
-  if (!lamppost) { return 0; }
-  *x = lamppost->x + LAMPBULBOFFX;
-  *y = lamppost->y + LAMPBULBOFFY;
-  *z = lamppost->z + LAMPBULBOFFZ;
-  return 1;
-}
+#define MAXGLLIGHTS 8
+/* GL_LIGHT0 = sun, GL_LIGHT1 = lantern */
+/* TODO: Codify lantern later, don't *necessarily* reserve a slot,
+ * more conditions */
+#define WORLDLIGHT0 2
 
 typedef enum { BAR_FILL, BAR_DRAIN } Bardir;
 
@@ -121,18 +110,6 @@ cyclelighting() {
   lightmode = (lightmode + 1) % 3;
 }
 
-static void
-claimlightslot(const char *what, GLint maxlights) {
-  worldlightslots++;
-  if (worldlightslots > maxlights - 1) {
-    fprintf(stderr,
-        "lighting: \"%s\" is light #%d, out of GL_LIGHTn slots "
-        "(driver allows %d, one reserved for sun). Time for dynamic "
-        "nearest-light binding refactor.\n",
-        what, worldlightslots, maxlights);
-  }
-}
-
 static int
 worldtoscreen(float wx, float wy, float wz, float *sx, float *sy) {
   GLdouble mv[16], proj[16];
@@ -154,11 +131,7 @@ worldtoscreen(float wx, float wy, float wz, float *sx, float *sy) {
 
 void
 glinit() {
-  GLint maxlights;
   const GLfloat lanterncol[4] = { 1.0f, 0.85f, 0.5f, 1.0f };
-  /*
-  const GLfloat lampcol[4] = { 0.95f, 0.95f, 0.85f, 1.0f };
-  */
   const GLfloat suncol[4] = { 1.0f, 0.98f, 0.9f, 1.0f };
   glGetIntegerv(GL_MAX_LIGHTS, &maxlights);
   fprintf(stderr, "Max lights: %u\n", maxlights);
@@ -181,15 +154,6 @@ glinit() {
   glLightf(GL_LIGHT1, GL_CONSTANT_ATTENUATION, 1.0f);
   glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, 0.2f);
   glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, 0.3f);
-  claimlightslot("lantern", maxlights);
-  /*
-  glLightfv(GL_LIGHT2, GL_DIFFUSE, lampcol);
-  glLightfv(GL_LIGHT2, GL_SPECULAR, lampcol);
-  glLightf(GL_LIGHT2, GL_CONSTANT_ATTENUATION, 1.0f);
-  glLightf(GL_LIGHT2, GL_LINEAR_ATTENUATION, 0.07f);
-  glLightf(GL_LIGHT2, GL_QUADRATIC_ATTENUATION, 0.04f);
-  claimlightslot("lamppost", maxlights);
-  */
   glLightfv(GL_LIGHT0, GL_DIFFUSE, suncol);
   if (!itemloadtable("assets/items.def", PACKID_BASE)) {
     fprintf(stderr, "glinit: failed to load item definitions\n");
@@ -444,12 +408,59 @@ drawhud() {
 }
 
 static void
-drawvisent(const Visent *v, float r, float g, float b) {
-  glPushMatrix();
+nttxform(const Visent *v) {
   glTranslatef(v->x, v->y, v->z);
   glRotatef(v->pitch * (float)(180/M_PI), 1.0f, 0.0f, 0.0f);
   glRotatef(v->yaw * (float)(180/M_PI), 0.0f, 1.0f, 0.0f);
   glRotatef(v->roll * (float)(180/M_PI), 0.0f, 0.0f, 1.0f);
+}
+
+static void
+bindworldlights() {
+  int pick[MAXGLLIGHTS];
+  float pickd[MAXGLLIGHTS];
+  int i, j, k, nslots, npick;
+  float dx, dy, dz, d;
+  GLenum slot;
+  GLfloat pos[4];
+  const Lvllight *l;
+  nslots = (maxlights > MAXGLLIGHTS ? MAXGLLIGHTS : maxlights) - WORLDLIGHT0;
+  if (nslots <= 0) { return; }
+  npick = 0;
+  for (i = 0; i < lvllightcnt(); i++) {
+    l = lvllightat(i);
+    dx = l->ntt->x - P->x; dy = l->ntt->y - P->y; dz = l->ntt->z - P->z;
+    d = dx*dx + dy*dy + dz*dz;
+    if (npick < nslots) { j = npick++; }
+    else if (d < pickd[npick-1]) { j = npick - 1; }
+    else { continue; }
+    while (j > 0 && pickd[j-1] > d) {
+      pick[j] = pick[j-1]; pickd[j] = pickd[j-1]; j--;
+    }
+    pick[j] = i; pickd[j] = d;
+  }
+  for (k = 0; k < nslots; k++) {
+    slot = (GLenum)(GL_LIGHT0 + WORLDLIGHT0 + k);
+    if (k >= npick) { glDisable(slot); continue; }
+    l = lvllightat(pick[k]);
+    glEnable(slot);
+    glLightfv(slot, GL_DIFFUSE, l->col);
+    glLightfv(slot, GL_SPECULAR, l->col);
+    glLightf(slot, GL_CONSTANT_ATTENUATION, 1.0f);
+    glLightf(slot, GL_LINEAR_ATTENUATION, l->lin);
+    glLightf(slot, GL_QUADRATIC_ATTENUATION, l->quad);
+    pos[0] = l->ox; pos[1] = l->oy; pos[2] = l->oz; pos[3] = 1.0f;
+    glPushMatrix();
+    nttxform(l->ntt);
+    glLightfv(slot, GL_POSITION, pos);
+    glPopMatrix();
+  }
+}
+
+static void
+drawvisent(const Visent *v, float r, float g, float b) {
+  glPushMatrix();
+  nttxform(v);
   glColor3f(r, g, b);
   drawmesh(v->m);
   if (wiremesh) {
@@ -486,7 +497,6 @@ render() {
   const char *pickupname;
   unsigned int pickupqty;
   int wi;
-  float bx, by, bz;
   const Worlditem *w;
   static float spin = 0.0f;
   static float tpdx = 0.05f;
@@ -497,8 +507,6 @@ render() {
   static int tpmx = 1;
   static int tpmy = 1;
   static float tprad = 0.75f;
-  static int once = 1; /* XXX: Delete me later when lampbulb things are figured out. */
-  once = 1;
   glClearColor(0.39f, 0.58f, 0.92f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glMatrixMode(GL_MODELVIEW);
@@ -520,25 +528,7 @@ render() {
       glDisable(GL_LIGHT0);
       glLightModelfv(GL_LIGHT_MODEL_AMBIENT, nightambient);
     }
-    if (lampbulbpos(&bx, &by, &bz)) {
-      /* XXX: Delete me later, for testing only */
-      /* XXX: While we still need this, it should be if once and GL_LIGHT2 enabled. */
-      if (once) {
-        fprintf(stderr, "render: warning lampbulb light is ON\n");
-        once = 0;
-      }
-      /* XXX: Warning should be enough, don't actually do lampbulb things. */
-      /*
-      glEnable(GL_LIGHT2);
-      glPushMatrix();
-      glTranslatef(bx, by, bz);
-      glLightfv(GL_LIGHT2, GL_POSITION, lightorigin);
-      glPopMatrix();
-      */
-    } else {
-      if (!once) { once = 1; }
-      glDisable(GL_LIGHT2);
-    }
+    bindworldlights();
   }
   promptvisible = ntrctprompt(&promptntt, &promptlabel);
   if (promptvisible) {

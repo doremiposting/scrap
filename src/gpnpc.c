@@ -123,6 +123,7 @@ npcmeshkw(const char *args, int lineno) {
 }
 
 /* examples include "Mon", "Mon-Fri", ranges can wrap e.g. "Fri-Mon" */
+/* "Wildcard" entry is Sun-Sat */
 static int
 parsedays(const char *s, int *d0, int *d1) {
   char a[4], b[4];
@@ -178,12 +179,12 @@ npcatkw(const char *args, int lineno) {
     if (cur->schedcnt >= MAXSCHEDENTS) {
       fprintf(stderr, "npcatkw: at: %d: too many schedule entries, have %d, max %d\n",
           lineno, cur->schedcnt, MAXSCHEDENTS);
+      return -1;
     }
     tmp.start = (unsigned short)((unsigned)d * MINSPERDAY + hh * MINSPERHOUR + mm);
     cur->sched[cur->schedcnt++] = tmp;
     if (d == d1) { break; }
     d = (d + 1) % 7;
-    return -1;
   }
   return 0;
 }
@@ -232,6 +233,7 @@ npcload(const char *fn) {
   curfn = fn;
   rc = 0;
   lineno = 1;
+  ver = -1;
   if (!fgets(line, sizeof(line), f) ||
       sscanf(line, "scrap-npcs %d", &ver) != 1 || ver != NPCVERSION) {
     fprintf(stderr, "npcload: missing or unsupported version header "
@@ -395,5 +397,25 @@ npcupdate() {
     }
     nttmove2(n->ntt, x, y + n->foot, z);
     nttrot2(n->ntt, 0.0f, yaw, 0.0f);
+  }
+}
+
+void
+npcdump() {
+  int i, j;
+  unsigned st;
+  const Schedent *e;
+  for (i = 0; i < npccount; i++) {
+    fprintf(stderr, "npcdump: npc '%s' (%d entries)\n",
+        npcs[i].name, npcs[i].schedcnt);
+    for (j = 0; j < npcs[i].schedcnt; j++) {
+      e = &npcs[i].sched[j];
+      st = e->start;
+      fprintf(stderr, "npcdump:"
+          " %s %02u:%02u dur %u zone %s, %d markers\n",
+          clockdayname((int)(st / MINSPERDAY)),
+          (st % MINSPERDAY) / MINSPERHOUR, st % MINSPERHOUR,
+          (unsigned)e->dur, e->zone, e->pathlen);
+    }
   }
 }

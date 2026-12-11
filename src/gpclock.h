@@ -11,6 +11,7 @@
 #define CLOCKSTART ((double)(1u * MINSPERDAY + 6u * MINSPERHOUR))
 /* XXX: This is minutes-per-real-second, NOT seconds-per-real-minute */
 /* For example: MM w/ SoIT is 2.5 secs per min, but 0.4 mins per sec */
+/* Leave it alone so every in-game day is one real hour long */
 #define CLOCKSCALE 0.4 
 #define CLOCKFFSCALE 60.0
 

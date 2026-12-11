@@ -11,13 +11,14 @@
 #define LVLTITLELEN 64
 #define MAXLVLENTS 128
 #define MAXMARKERS 32
+#define MAXLVLLIGHTS 32
 #define LVLASSETDIR "assets/"
 /* some helper macros for string lengths in sscanf() */
 /* XXX: two levels of macro argument expands before # stringifies */
-#define STR(x) #x
-#define XSTR(x) STR(x)
-#define NAMEFMT "%" XSTR(LVLNAMEMAX) "s"
-#define PATHFMT "%" XSTR(LVLPATHMAX) "s"
+#define LVLSTR(x) #x
+#define LVLXSTR(x) LVLSTR(x)
+#define NAMEFMT "%" LVLXSTR(LVLNAMEMAX) "s"
+#define PATHFMT "%" LVLXSTR(LVLPATHMAX) "s"
 
 typedef enum {
   LENT_STATIC,
@@ -35,11 +36,20 @@ typedef struct {
   float x, y, z, yaw;
 } Lvlmarker;
 
+typedef struct {
+  Visent *ntt;
+  float ox, oy, oz;
+  float col[4];
+  float lin, quad;
+} Lvllight;
+
 int lvlload(const char *fn);
 void lvlunload();
 const char * lvlzone();
 const char * lvltitle();
 const Lvlmarker * lvlmarker(const char *name);
 Visent * lvlent(const char *name);
+int lvllightcnt();
+const Lvllight * lvllightat(int idx);
 
 #endif /* GPLEVEL_H */
