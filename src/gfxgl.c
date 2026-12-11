@@ -37,7 +37,6 @@ extern double nowfps;
 #define BARH 14.0f
 #define BARBOTTOMMARGIN 60.0f
 #define INVROWW 180.0f
-#define DROPOFFSET 1.5f
 #define INVPANELX 10.0f
 #define INVPANELY 100.0f
 #define INVICONSZ 32.0f
@@ -91,21 +90,6 @@ update(int state, int ox, int nx, int oy, int ny) {
 }
 
 void
-dropselecteditem() {
-  unsigned int itemid, qty;
-  float dx, dz;
-  Visent *ntt;
-  if (!invtakeselected(P->inv, &itemid, &qty)) { return; }
-  dx = sinf(P->yaw) * DROPOFFSET;
-  dz = cosf(P->yaw) * DROPOFFSET;
-  ntt = spawnworlditem(itemid, qty, P->x+dx, P->y, P->z+dz);
-  if (!ntt) {
-    /* Something went wrong loading worldspawn item, put it back */
-    invadditem(P->inv, itemid, qty);
-  }
-}
-
-void
 cyclelighting() {
   lightmode = (lightmode + 1) % 3;
 }
@@ -142,11 +126,6 @@ glinit() {
   glEnable(GL_COLOR_MATERIAL);
   glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
   tp = loadobj("assets/teapot.obj");
-  if (!loadxpcurve("assets/xpcurve.def")) {
-    fprintf(stderr, "glinit: xp curve load reported failure (used fallback)\n");
-  }
-  playerbuildup("assets/pill.obj");
-  playermove2(3, 3, 3);
   terrbuildup();
   lanternmesh = loadobj("assets/badlantern.obj");
   glLightfv(GL_LIGHT1, GL_DIFFUSE, lanterncol);
@@ -155,12 +134,6 @@ glinit() {
   glLightf(GL_LIGHT1, GL_LINEAR_ATTENUATION, 0.2f);
   glLightf(GL_LIGHT1, GL_QUADRATIC_ATTENUATION, 0.3f);
   glLightfv(GL_LIGHT0, GL_DIFFUSE, suncol);
-  if (!itemloadtable("assets/items.def", PACKID_BASE)) {
-    fprintf(stderr, "glinit: failed to load item definitions\n");
-  }
-  if (!loadinteractdefs("assets/interact.def")) {
-    fprintf(stderr, "glinit: failed to load interactables definitions\n");
-  }
   if (ttfbuildatlas(&hudfont, "assets/lib.ttf", 24.0f)) {
     fprintf(stderr, "glinit: filed to build HUD font atlas\n");
   }
@@ -171,7 +144,6 @@ glkill() {
   terrteardown();
   ttffreeatlas(&hudfont);
   killmesh(lanternmesh);
-  playerteardown(P->id);
   killmesh(tp);
 }
 

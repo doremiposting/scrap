@@ -7,27 +7,15 @@
 #include <time.h>
 
 #include <X11/Xlib.h>
+#include <X11/XKBlib.h>
 #include <GL/glx.h>
 #include <GL/glext.h>
 
 #include "main.h"
 #include "gfxgl.h"
 #include "sfxal.h"
-#include "event.h"
+#include "scrapgame.h"
 #include "gpplayer.h"
-#include "gpchar.h"
-#include "gpinteractable.h"
-#include "gpworldspawn.h"
-#include "gpsave.h"
-#include "gplevel.h"
-#include "gpclock.h"
-#include "gpnpc.h"
-
-#define SAVEFILE "save0.scr"
-#define STARTLVL "assets/field01.lvl"
-#define DEVLVL "assets/devroom.lvl"
-#define SPAWNMARKER "start"
-#define NPCFILE "assets/npcs.def"
 
 #define GETNS(ts) (clock_gettime(CLOCK_MONOTONIC, &ts))
 #define DIFFNS(start, end) \
@@ -50,7 +38,31 @@ struct timespec tthen, tnow;
 double nowfps;
 long long dtns, physat;
 int perfstat;
-static const char *curlevel;
+static int audiook;
+
+const Gameapi *game;
+
+static Scrapkey
+xkeytosk(KeySym ks) {
+  switch (ks) {
+    case 'w':       return SK_W;
+    case 'a':       return SK_A;
+    case 's':       return SK_S;
+    case 'd':       return SK_D;
+    case 'e':       return SK_E;
+    case 'x':       return SK_X;
+    case XK_Tab:    return SK_TAB;
+    case XK_Up:     return SK_UP;
+    case XK_Down:   return SK_DOWN;
+    case XK_space:  return SK_SPACE;
+    case XK_F1:     return SK_F1;
+    case XK_F3:     return SK_F3;
+    case XK_F5:     return SK_F5;
+    case XK_F9:     return SK_F9;
+    case XK_F12:    return SK_F12;
+    default:        return SK_NONE;
+  }
+}
 
 static int visattribs[] = {
   GLX_RGBA,
@@ -62,28 +74,13 @@ static int visattribs[] = {
   None
 };
 
-static void
-loadlevel(const char *fn, int respawn) {
-  const Lvlmarker *m;
-  curlevel = fn;
-  if (lvlload(fn) < 0 && lvlzone()[0] == '\0' && strcmp(fn, DEVLVL) != 0) {
-    fprintf(stderr, "loadlevel @ linmain.c: %s unusable, falling back to devroom\n", fn);
-    lvlload(DEVLVL);
-  }
-  if (!respawn) { return; }
-  m = lvlmarker(SPAWNMARKER);
-  if (m) {
-    playermove2(m->x, m->y + P->foot, m->z);
-    P->yaw = m->yaw;
-  }
-}
-
 void
 x11init() {
   WWIDTH = 800;
   WHEIGHT = 600;
   display = XOpenDisplay(NULL);
   if (!display) { fprintf(stderr, "Couldn't open display!\n"); exit(1);}
+  XkbSetDetectableAutoRepeat(display, True, NULL);
   screen = DefaultScreen(display);
   vi = glXChooseVisual(display, screen, visattribs);
   if (!vi) { fprintf(stderr, "No suitable GLX visual\n"); exit(1); }
@@ -91,7 +88,7 @@ x11init() {
   swa.colormap = cmap;
   swa.border_pixel = 0;
   swa.event_mask  = StructureNotifyMask | ExposureMask | KeyPressMask | KeyReleaseMask |
-      ButtonPressMask | ButtonReleaseMask | PointerMotionMask;
+      ButtonPressMask | ButtonReleaseMask | PointerMotionMask | FocusChangeMask;
   window = XCreateWindow(
     display, RootWindow(display, vi->screen),
     0, 0, (unsigned int)WWIDTH, (unsigned int)WHEIGHT,
@@ -100,7 +97,7 @@ x11init() {
   );
   wmdelwin = XInternAtom(display, "WM_DELETE_WINDOW", False);
   XSetWMProtocols(display, window, &wmdelwin, 1);
-  XStoreName(display, window, "scrap");
+  XStoreName(display, window, gameapi()->title);
   XMapWindow(display, window);
   XSync(display, 0);
   glc = glXCreateContext(display, vi, NULL, 1);
@@ -114,11 +111,11 @@ x11init() {
   lightmode = LIGHT_DAY;
   perfstat = 1;
   glinit();
-  if (alinit()) {
+  audiook = alinit();
+  if (audiook) {
     if (!almusicload("assets/bg_s.ogg")) {
       fprintf(stderr, "x11init: failed to load bgm\n");
     }
-    ntrctloadsfx();
   } else {
     fprintf(stderr, "x11init: alinitfailed, continuing without audio\n");
   }
@@ -143,11 +140,14 @@ main(int argc, char *argv[]) {
   double dt;
   long long nowft;
   double bestfps, worstfps;
-  const long long physdt = 1000000000LL / 120;
-  const float physdtf = (float)(1.0 / 120.0);
   GLuint state;
   int omx, mx, omy, my;
   int syncyaw;
+  KeySym sym;
+  const long long physdt = 1000000000LL / 120;
+  const float physdtf = (float)(1.0 / 120.0);
+  const long long physmax = physdt * 8;
+  Scrapkey k;
   UNUSED(argc); UNUSED(argv);
   scrw = WWIDTH; scrh = WHEIGHT;
   omx = mx = omy = my = 0;
@@ -159,13 +159,10 @@ main(int argc, char *argv[]) {
   srand((unsigned)time(NULL));
   staticsinit();
   x11init();
-  loadlevel(STARTLVL, 1);
-  clockinit(CLOCKSTART);
-  if (npcload(NPCFILE) < 0) {
-    fprintf(stderr, "main: %s loaded with errors\n", NPCFILE);
+  game = gameapi();
+  if (game->init(audiook) < 0) {
+    fprintf(stderr, "main: game data loaded with errors\n");
   }
-  /* npcdump(); */
-  buildevtbl();
   glreshape(WWIDTH, WHEIGHT);
   while (!doexit) {
     GETNS(frmst);
@@ -178,16 +175,10 @@ main(int argc, char *argv[]) {
           glreshape(ev.xconfigure.width, ev.xconfigure.height);
           break;
         case KeyPress:
-          switch (XLookupKeysym(&ev.xkey, 0)) {
+          sym = XLookupKeysym(&ev.xkey, 0);
+          switch (sym) {
             case 'i':
               wiremesh = !wiremesh;
-              break;
-            case XK_space:
-              if (P->mv != PLAYER_JUMPING) {
-                P->mv = PLAYER_JUMPING;
-                P->dy = 20.0f;
-                ntrctcancel();
-              }
               break;
             case 'p':
               animate = !animate;
@@ -203,88 +194,25 @@ main(int argc, char *argv[]) {
               doexit = 1;
               break;
             case 'c':
-              if (P->view->cm == CAMERA_FOLLOW) { P->view->cm = CAMERA_FREECAM; }
-              else if (P->view->cm == CAMERA_FREECAM) {
+              if (P->view->cm == CAMERA_FOLLOW) {
+                P->view->cm = CAMERA_FREECAM;
+              } else if (P->view->cm == CAMERA_FREECAM) {
                 P->view->cm = CAMERA_FOLLOW;
                 syncyaw = 0;
               }
               break;
-            case 'w':
-              setevent(W_HELD, 1);
+            default:
+              k = xkeytosk(sym);
+              if (inputset(k, 1) && game->keydown) { game->keydown(k); }
               break;
-            case 's':
-              setevent(S_HELD, 1);
-              break;
-            case 'a':
-              setevent(A_HELD, 1);
-              break;
-            case 'd':
-              setevent(D_HELD, 1);
-              break;
-            case 'g':
-              almusictoggle();
-              break;
-            case 'e':
-              if (!ntrctisactive() && pickupnearest()) {
-                /* picked something up, nothing further to do */
-              } else {
-                ntrcttoggle();
-              }
-              break;
-            case XK_Tab:
-              invtoggle();
-              break;
-              /* XXX: Up + Down + X need to be replaced with later inventory
-               * control scheme. */
-            case XK_Up:
-              if (invisopen()) { invcursormove(-1); }
-              break;
-            case XK_Down:
-              if (invisopen()) { invcursormove(1); }
-              break;
-            case 'x':
-              if (invisopen()) { dropselecteditem(); }
-              break;
-            case XK_F5:
-              if (savegame(SAVEFILE)) {
-                fprintf(stderr, "saved to %s\n", SAVEFILE);
-              }
-              break;
-            case XK_F9:
-              if (loadgame(SAVEFILE)) {
-                fprintf(stderr, "loaded %s\n", SAVEFILE);
-              }
-              break;
-            case XK_F1:
-              if (curlevel) { loadlevel(curlevel, 0); }
-              if (npcload(NPCFILE) < 0) {
-                fprintf(stderr, "main: %s reloaded but with errors\n", NPCFILE);
-              }
-              break;
-            case XK_F3:
-              clockskip(60.0);
-              break;
-            case XK_F12:
-              clocksetscale(clockscale() == CLOCKSCALE ? CLOCKFFSCALE
-                  : CLOCKSCALE);
-              break;
-            }
-            break;
+          }
+          break;
           case KeyRelease:
-            switch (XLookupKeysym(&ev.xkey, 0)) {
-              case 'w':
-                setevent(W_HELD, 0);
-                break;
-              case 's':
-                setevent(S_HELD, 0);
-                break;
-              case 'a':
-                setevent(A_HELD, 0);
-                break;
-              case 'd':
-                setevent(D_HELD, 0);
-                break;
-            }
+            k = xkeytosk(XLookupKeysym(&ev.xkey, 0));
+            if (inputset(k, 0) && game->keyup) { game->keyup(k);}
+            break;
+          case FocusOut:
+            inputclear();
             break;
           case ButtonPress:
             mx = ev.xbutton.x;
@@ -334,20 +262,19 @@ main(int argc, char *argv[]) {
             /* if (ev.type == CompletionType) {} */
             break;
           }
+        }
       }
-    }
     GETNS(frmend); GETNS(tnow);
     dtns = DIFFNS(tthen, tnow);
     physat += dtns;
-    if (physat > physdt) {
-      handlephysics(physdtf);
+    if (physat > physmax) { physat = physmax; }
+    while (physat >= physdt) {
+      if (game->fixedstep) { game->fixedstep(physdtf); }
       physat -= physdt;
     }
     dt = (((double)tnow.tv_sec - (double)tthen.tv_sec) + ((double)tnow.tv_nsec - (double)tthen.tv_nsec)/1000000000.0);
-    handleglobalevents(dt);
-    clockupdate(dt);
-    npcupdate();
-    GETNS(tthen);
+    tthen = tnow;
+    if (game->frame) { game->frame(dt); }
     alsetlistener(P->view->x, P->view->y, P->view->z,
         P->view->yaw, P->view->pitch);
     if (perfstat) { GETNS(thenr); }
@@ -361,9 +288,7 @@ main(int argc, char *argv[]) {
       fprintf(stderr, "\rFR: %.2f FPS (best: %.2f, worst %.2f), FT: %lld ns", nowfps, bestfps, worstfps, nowft);
     }
   }
-  killevtbl();
-  npcunload();
-  lvlunload();
+  game->kill();
   x11kill();
   fprintf(stderr, "\rDone.                                                        \n");
   fprintf(stderr, "Framerates: best: %.2f, worst: %.2f\n", bestfps, worstfps);

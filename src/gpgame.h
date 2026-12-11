@@ -1,0 +1,14 @@
+#ifndef GPGAME_H
+#define GPGAME_H
+
+#define STARTZONE "field01"
+#define DEVZONE "devroom"
+#define SPAWNMARKER "start"
+
+int gameinit(int audiook);
+void gamekill();
+int gameenter(const char *zone, int respawn);
+void gamereload();
+const char *gamezone();
+
+#endif /* GPGAME_H */

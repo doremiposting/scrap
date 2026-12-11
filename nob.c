@@ -84,6 +84,15 @@ main(int argc, char *argv[]) {
   compilefile("src/gpchar.c", "build/gpchar.o");
 
   boilerplate();
+  compilefile("src/gpgame.c", "build/gpgame.o");
+
+  boilerplate();
+  compilefile("src/scrapgame.c", "build/scrapgame.o");
+
+  boilerplate();
+  compilefile("src/gpmove.c", "build/gpmove.o");
+
+  boilerplate();
   cmd_append(&cmd, "-lm");
   compilefile("src/gpnpc.c", "build/gpnpc.o");
 
@@ -134,11 +143,12 @@ main(int argc, char *argv[]) {
     "-lopenal",
    /* "-lasound", "-lmpg123", "-lpthread", */\
    "build/gpnpc.o", "build/gpclock.o",
-    "build/gfxgl.o", "build/event.o", "build/gpplayer.o", "build/gfxobj.o", "build/gpchar.o",
+    "build/gfxgl.o", "build/gpplayer.o", "build/gfxobj.o", "build/gpchar.o",
     "build/gfxterrain.o", "build/linmain.o", "build/gfxprim.o", "build/gpcoll.o",
     "build/gfxttf.o", "build/gpinteractable.o", "build/gpsave.o", "build/gplevel.o",
     "build/gptable.o", "build/gpinventory.o", "build/gfxtex.o", 
-    "build/gpworldspawn.o", "build/sfxal.o"
+    "build/gpworldspawn.o", "build/sfxal.o", "build/gpgame.o", "build/gpmove.o",
+    "build/scrapgame.o"
     );
 	if (!cmd_run(&cmd)) { return 1; }
 #elif defined(__APPLE__)

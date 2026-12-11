@@ -28,6 +28,5 @@ void glkill();
 void glreshape(int width, int height);
 void drawmesh(const Mesh *m);
 void render();
-void dropselecteditem();
 void cyclelighting();
 #endif /* GFXGL_H */
