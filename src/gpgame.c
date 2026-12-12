@@ -118,8 +118,8 @@ gameinit(int audiook) {
   playerbuildup(PLAYERMESH);
   playermove2(0,0,0);
   clockinit(CLOCKSTART);
-  /* if (gameenter(STARTZONE, 1) < 0) { rc = -1; } */
-  if (gameenter(DEVZONE, 1) < 0) { rc = -1; }
+  if (gameenter(STARTZONE, 1) < 0) { rc = -1; }
+  /* if (gameenter(DEVZONE, 1) < 0) { rc = -1; } */
   if (npcload(NPCFILE) < 0) {
     fprintf(stderr, "gameinit: %s loaded with errors\n", NPCFILE);
     rc = -1;

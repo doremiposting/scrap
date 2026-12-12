@@ -119,6 +119,9 @@ loadobj(const char *fn) {
           &uv[ti].v);
       ti++;
     }
+    /* XXX: Faces can refer to vertex 0 or negative verts.
+     * We will want a bounds check in here if using
+     * anything other than blender exports */
     else if (!(strncmp(line, "f ", 2))) {
       s = strtok(line+2, " \t\n");
       if (!s) { continue; }
@@ -132,6 +135,11 @@ loadobj(const char *fn) {
         if (oi + 3 > (int)(outcap)) {
           outcap *= 2;
           out = realloc(out, outcap * sizeof(Vertex));
+          if (!out) {
+            fprintf(stderr, "loadobj: Realloc failed! Requested size %d\n",
+                outcap * sizeof(Vertex));
+            return NULL;
+          }
         }
         tvi[0] = v0[0]; tvi[1] = vprev[0]; tvi[2] = vcurr[0];
         tti[0] = v0[1]; tti[1] = vprev[1]; tti[2] = vcurr[1];
@@ -178,7 +186,9 @@ loadobj(const char *fn) {
 
 void
 killmesh(Mesh *m) {
+  if (!m) { return; }
   free(m->v);
+  free(m->idx);
   free(m);
 }
 
@@ -199,6 +209,6 @@ meshyawbounds(const Mesh *m, float yaw, float mn[3], float mx[3]) {
     z = -m->v[i].x * s + m->v[i].z * c;
     if (x < mn[0]) { mn[0] = x; } if (x > mx[0]) { mx[0] = x; }
     if (y < mn[1]) { mn[1] = y; } if (y > mx[1]) { mx[1] = y; }
-    if (z < mn[0]) { mn[0] = z; } if (z > mx[0]) { mx[0] = z; }
+    if (z < mn[2]) { mn[2] = z; } if (z > mx[2]) { mx[2] = z; }
   }
 }

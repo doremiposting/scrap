@@ -9,6 +9,7 @@ scrap*
 wine
 build
 contrib/openal-soft
+*.txt
 assets/*.ttf
 assets/*.ogg
 assets/*.lvl

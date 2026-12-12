@@ -321,7 +321,7 @@ levellight(const char *args, int lineno) {
   }
   l = &lights[lightcnt];
   if (sscanf(args, NAMEFMT " %f %f %f %f %f %f %f %f", name,
-        &l->ox, &l->oy, &l->oz, &l->col[9], &l->col[1], &l->col[2],
+        &l->ox, &l->oy, &l->oz, &l->col[0], &l->col[1], &l->col[2],
         &l->lin, &l->quad) != 9) {
     return lvlerr(lineno, "usage: light <entity> ox oy oz r g b lin quad");
   }

@@ -68,7 +68,13 @@ cflags(const Build *b) {
       "-Wimplicit-fallthrough", "-Werror=implicit",
       "-Werror=incompatible-pointer-types", "-Werror=int-conversion");
   if (b->release) { cmd_append(&cmd, "-O2", "-DNDEBUG"); }
-  else { cmd_append(&cmd, "-g", "-O0"); }
+  else {
+    cmd_append(&cmd, "-g", "-Og");
+    if (b->tgt == TGT_LINUX) {
+      cmd_append(&cmd, "-fsanitize=address,undefined",
+          "-fno-omit-frame-pointer");
+    }
+  }
   if (b->tgt == TGT_LINUX) {
     cmd_append(&cmd, "-Wtrampolines", "-fzero-init-padding-bits=all",
         "-Wbidi-chars=any", "-D_POSIX_C_SOURCE=200809L", "-D_GNU_SOURCE");
@@ -175,7 +181,13 @@ main(int argc, char **argv) {
   if (!cmd_run(&cmd)) { return 1; }
 
   cmd_append(&cmd, b.cc, "-o", b.exe);
-  if (!b.release) { cmd_append(&cmd, "-g"); }
+  if (!b.release) {
+    cmd_append(&cmd, "-g");
+    if (b.tgt == TGT_LINUX) {
+      cmd_append(&cmd, "-fsanitize=address,undefined",
+          "-fno-omit-frame-pointer");
+    }
+  }
   cmd_append(&cmd, platobj);
   for (i = 0; i < ngame; i++) { cmd_append(&cmd, gameobjs[i]); }
   cmd_append(&cmd, lib);
