@@ -22,6 +22,9 @@ void clockupdate(double dt) { now += dt * scale; }
 void clockskip(double mins) { if (mins > 0.0) { now += mins; } }
 void clocksetscale(double s) { scale = s; }
 void clockresetscale() { scale = CLOCKSCALE; }
+/* XXX: Only set the time when loading, since loading replaces
+ * all the time-dependent values at once. */
+void clockset(double mins) { if (mins >= 0.0) { now = mins; } }
 /* XXX: Can we just make now/scale extern scope instead? */
 double clockscale() { return scale; }
 double clocknow() { return now; }

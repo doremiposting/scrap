@@ -12,9 +12,11 @@
 #include "gpinteractable.h"
 #include "scrapgame.h"
 #include "gpmove.h"
+#include "gpsave.h"
 
 #define NPCFILE LVLASSETDIR "npcs.def"
 #define PLAYERMESH LVLASSETDIR "pill.obj"
+#define SAVEFILE "save0.scr"
 
 #define DROPOFFSET 1.5f
 
@@ -46,8 +48,16 @@ gamekeydown(Scrapkey k) {
     case SK_F12:
       clocksetscale(clockscale() == CLOCKSCALE ? CLOCKFFSCALE : CLOCKSCALE);
       break;
-    case SK_F5: /* savegame */ break;
-    case SK_F9: /* loadgame */ break;
+    case SK_F5:
+      if (savegame(SAVEFILE)) {
+        fprintf(stderr, "saved to %s\n", SAVEFILE);
+      }
+      break;
+    case SK_F9:
+      if (loadgame(SAVEFILE)) {
+        fprintf(stderr, "loaded from %s\n", SAVEFILE);
+      }
+      break;
     default: break;
   }
 }
@@ -136,7 +146,6 @@ gamekill() {
 
 int
 gameenter(const char *zone, int respawn) {
-  const Lvlmarker *m;
   int rc;
   if (zone != curzone) {
     snprintf(curzone, sizeof(curzone), "%s", zone);
@@ -151,13 +160,19 @@ gameenter(const char *zone, int respawn) {
     }
   }
   if (respawn) {
-    m = lvlmarker(SPAWNMARKER);
-    if (m) {
-      playermove2(m->x, m->y + P->foot, m->z);
-      P->yaw = m->yaw;
-    }
+    gamerespawn();
   }
   return rc;
+}
+
+void
+gamerespawn() {
+  const Lvlmarker *m;
+  m = lvlmarker(SPAWNMARKER);
+  if (m) {
+    playermove2(m->x, m->y + P->foot, m->z);
+    P->yaw = m->yaw;
+  }
 }
 
 void

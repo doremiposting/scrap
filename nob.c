@@ -20,6 +20,7 @@ typedef struct {
   int release;
   const char *cc, *ar;
   const char *platform;
+  const char *platsupport;
   const char *exe;
   const char *dir;
 } Build;
@@ -66,7 +67,9 @@ cflags(const Build *b) {
       "-Wall", "-Wextra", "-Wformat", "-Wformat=2",
       "-Wconversion", "-Wsign-conversion", "-Werror=format-security",
       "-Wimplicit-fallthrough", "-Werror=implicit",
-      "-Werror=incompatible-pointer-types", "-Werror=int-conversion");
+      "-Werror=incompatible-pointer-types", "-Werror=int-conversion",
+      "-Werror=format", "-Werror=float-conversion",
+      "-Werror=stringop-overread", "-Werror=stringop-overflow");
   if (b->release) { cmd_append(&cmd, "-O2", "-DNDEBUG"); }
   else {
     cmd_append(&cmd, "-g", "-Og");
@@ -101,7 +104,7 @@ compile(const Build *b, const char *src, const char *extra, const char *obj) {
 int
 main(int argc, char **argv) {
   Build b;
-  const char *engobjs[NUNITS], *gameobjs[NUNITS], *obj, *lib, *platobj;
+  const char *engobjs[NUNITS+1], *gameobjs[NUNITS], *obj, *lib, *platobj;
   size_t i, neng, ngame;
   int a;
 
@@ -151,11 +154,11 @@ main(int argc, char **argv) {
   }
   if (b.tgt == TGT_LINUX) {
     b.cc = "gcc"; b.ar = "ar";
-    b.platform = "linmain.c"; b.exe = "scrap";
+    b.platform = "linmain.c"; b.platsupport = "platposix.c"; b.exe = "scrap";
   }
   else {
     b.cc = WINCC; b.ar = WINAR;
-    b.platform = "winmain.c"; b.exe = "scrap.exe";
+    b.platform = "winmain.c"; b.platsupport = "platwin.c"; b.exe = "scrap.exe";
   }
   b.dir = temp_sprintf("build/%s-%s",
     b.tgt == TGT_LINUX? "linux" : "win",
@@ -172,6 +175,9 @@ main(int argc, char **argv) {
   }
   platobj = objpath(&b, b.platform);
   if (!compile(&b, b.platform, NULL, platobj)) { return 1; }
+  obj = objpath(&b, b.platsupport);
+  if (!compile(&b, b.platsupport, NULL, obj)) { return 1; }
+  engobjs[neng++] = obj;
 
   /* archive the engine, remove old archive so old sources don't linger */
   lib = temp_sprintf("%s/libscrap.a", b.dir);

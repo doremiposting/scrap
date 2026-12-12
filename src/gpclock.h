@@ -20,6 +20,7 @@ void clockupdate (double dt);
 void clockskip(double mins);
 void clocksetscale(double s);
 void clockresetscale();
+void clockset(double mins);
 double clockscale();
 double clocknow();
 double clockweekmin();

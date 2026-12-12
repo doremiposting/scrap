@@ -121,7 +121,7 @@ loadobj(const char *fn) {
     }
     /* XXX: Faces can refer to vertex 0 or negative verts.
      * We will want a bounds check in here if using
-     * anything other than blender exports */
+     \ anything other than blender exports */
     else if (!(strncmp(line, "f ", 2))) {
       s = strtok(line+2, " \t\n");
       if (!s) { continue; }
@@ -136,7 +136,7 @@ loadobj(const char *fn) {
           outcap *= 2;
           out = realloc(out, outcap * sizeof(Vertex));
           if (!out) {
-            fprintf(stderr, "loadobj: Realloc failed! Requested size %d\n",
+            fprintf(stderr, "loadobj: realloc failed! Requested size %ld\n",
                 outcap * sizeof(Vertex));
             return NULL;
           }
