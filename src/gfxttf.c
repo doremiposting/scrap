@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <GL/gl.h>
+#include "scrapgl.h"
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push

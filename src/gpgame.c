@@ -131,7 +131,7 @@ void
 gamekill() {
   npcunload();
   lvlunload();
-  playerteardown(P->id);
+  if (P) { playerteardown(P->id); }
 }
 
 int

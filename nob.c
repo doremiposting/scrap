@@ -1,173 +1,192 @@
 #include <stdio.h>
+#include <string.h>
 #define NOB_IMPLEMENTATION
 #define NOB_STRIP_PREFIX
 #include "nob.h"
 
-#if defined(__APPLE__)
-  #define CC "/opt/homebrew/opt/llvm@20/Toolchains/LLVM20.1.8.xctoolchain/usr/bin/clang"
-  #define forceinline inline __attribute__((__always_inline__))
-/*
-#elif defined(_MSC_VER)
-  #define CC "msvc"
-  #define forceinline __forceinline
-*/
-#elif defined(__linux__)
-  #define CC "gcc"
-  #define forceinline inline __attribute__((__always_inline__))
+#if defined(_WIN32)
+#define WINCC "gcc"
+#define WINAR "ar"
+#else
+#define WINCC "x86_64-w64-mingw32-gcc"
+#define WINAR "x86_64-w64-mingw32-ar"
 #endif
+#define OPENALWIN "contrib/openal-soft"
 
-Cmd cmd = {0};
-int release;
+typedef enum { TGT_ZERO = 0, TGT_LINUX, TGT_WIN } Target;
 
-static forceinline
-int
-boilerplate() {
-	cmd_append(&cmd, CC, "-Wall", "-Wextra", "-Wformat", "-Wformat=2",
-		"-Wconversion", "-Wsign-conversion", "-Werror=format-security",
-		"-Wimplicit-fallthrough", "-Werror=implicit",
-		"-Werror=incompatible-pointer-types", "-Werror=int-conversion",
-    #if defined(__linux__)
-		"-Wtrampolines", "-fzero-init-padding-bits=all", "-Wbidi-chars=any",
-    "-D_POSIX_C_SOURCE=200809L", "-D_GNU_SOURCE"
-		#endif
-	);
+typedef struct {
+  Target tgt;
+  int release;
+  const char *cc, *ar;
+  const char *platform;
+  const char *exe;
+  const char *dir;
+} Build;
+
+typedef struct {
+  const char *src;
+  int engine;
+  const char *extra;
+} Unit;
+
+static const Unit units[] = {
+  /* engine side */
+  { "gfxgl.c",          1, NULL },
+  { "gfxobj.c",         1, NULL },
+  { "gfxprim.c",        1, NULL },
+  { "gfxterrain.c",     1, NULL,},
+  { "gfxtex.c",         1, "-Icontrib/stb" },
+  { "gfxttf.c",         1, "-Icontrib/stb" },
+  { "sfxal.c",          1, "-Icontrib/stb" },
+  { "gpcoll.c",         1, NULL },
+  { "gpchar.c",         1, NULL },
+  { "gptable.c",        1, NULL },
+  { "gplevel.c",        1, NULL },
+  { "scrapgame.c",      1, NULL },
+  /* game side */
+  { "gpgame.c",         0, NULL },
+  { "gpmove.c",         0, NULL },
+  { "gpplayer.c",       0, NULL },
+  { "gpinventory.c",    0, NULL },
+  { "gpinteractable.c", 0, NULL },
+  { "gpworldspawn.c",   0, NULL },
+  { "gpsave.c",         0, NULL },
+  { "gpnpc.c",          0, NULL },
+  { "gpclock.c",        0, NULL },
+
+};
+#define NUNITS (sizeof(units) / sizeof(units[0]))
+
+static Cmd cmd = {0};
+
+static void
+cflags(const Build *b) {
+  cmd_append(&cmd, b->cc, "-std=c2y",
+      "-Wall", "-Wextra", "-Wformat", "-Wformat=2",
+      "-Wconversion", "-Wsign-conversion", "-Werror=format-security",
+      "-Wimplicit-fallthrough", "-Werror=implicit",
+      "-Werror=incompatible-pointer-types", "-Werror=int-conversion");
+  if (b->release) { cmd_append(&cmd, "-O2", "-DNDEBUG"); }
+  else { cmd_append(&cmd, "-g", "-O0"); }
+  if (b->tgt == TGT_LINUX) {
+    cmd_append(&cmd, "-Wtrampolines", "-fzero-init-padding-bits=all",
+        "-Wbidi-chars=any", "-D_POSIX_C_SOURCE=200809L", "-D_GNU_SOURCE");
+  } else {
+    /* ask for M_PI on mingw or it may be hidden by c2y */
+    cmd_append(&cmd, "-D_USE_MATH_DEFINES", "-I" OPENALWIN "/include");
+    if (!b->release) { cmd_append(&cmd, "-gdwarf-4"); }  /* Wine's dbghelp reads DWARF 4 reliably */
+  }
 }
 
-static forceinline
-int
-compilefile(const char *fn, const char *out) {
-  cmd_append(&cmd,
-		"-std=c2y", release ? "-O2" : "-g", "-c", "-o", out, fn
-  );
-	if (!cmd_run(&cmd)) { return 1; }
+static const char *
+objpath(const Build *b, const char *src) {
+  return temp_sprintf("%s/%.*s.o", b->dir, (int)(strlen(src)-2), src);
+}
+
+static bool
+compile(const Build *b, const char *src, const char *extra, const char *obj) {
+  cflags(b);
+  if (extra) { cmd_append(&cmd, extra); }
+  cmd_append(&cmd, "-c", "-o", obj, temp_sprintf("src/%s", src));
+  return cmd_run(&cmd);
 }
 
 int
-main(int argc, char *argv[]) {
-	GO_REBUILD_URSELF(argc, argv); 
+main(int argc, char **argv) {
+  Build b;
+  const char *engobjs[NUNITS], *gameobjs[NUNITS], *obj, *lib, *platobj;
+  size_t i, neng, ngame;
+  int a;
 
-  release = 0;
+  GO_REBUILD_URSELF(argc, argv);
 
-  if (!mkdir_if_not_exists("./build/")) { return 1; }
-
-  boilerplate();
-  cmd_append(&cmd, "-lGL");
-  cmd_append(&cmd, "-lGLX");
-  cmd_append(&cmd, "-lGLU");
-  compilefile("src/gfxgl.c", "build/gfxgl.o");
-
-  boilerplate();
-  compilefile("src/event.c", "build/event.o");
-
-  boilerplate();
-  compilefile("src/gpplayer.c", "build/gpplayer.o");
-
-  boilerplate();
-  compilefile("src/gpinteractable.c", "build/gpinteractable.o");
-
-  boilerplate();
-  compilefile("src/gpworldspawn.c", "build/gpworldspawn.o");
-
-  boilerplate();
-  compilefile("src/gpinventory.c", "build/gpinventory.o");
-
-  boilerplate();
-  compilefile("src/gptable.c", "build/gptable.o");
-
-  boilerplate();
-  compilefile("src/gpsave.c", "build/gpsave.o");
-
-  boilerplate();
-  compilefile("src/gplevel.c", "build/gplevel.o");
-
-  boilerplate();
-  compilefile("src/gpchar.c", "build/gpchar.o");
-
-  boilerplate();
-  compilefile("src/gpgame.c", "build/gpgame.o");
-
-  boilerplate();
-  compilefile("src/scrapgame.c", "build/scrapgame.o");
-
-  boilerplate();
-  compilefile("src/gpmove.c", "build/gpmove.o");
-
-  boilerplate();
-  cmd_append(&cmd, "-lm");
-  compilefile("src/gpnpc.c", "build/gpnpc.o");
-
-  boilerplate();
-  compilefile("src/gpclock.c", "build/gpclock.o");
-
-  boilerplate();
-  compilefile("src/gfxprim.c", "build/gfxprim.o");
-
-  boilerplate();
-  cmd_append(&cmd, "-Icontrib/stb");
-  compilefile("src/gfxttf.c", "build/gfxttf.o");
-
-  boilerplate();
-  compilefile("src/gpcoll.c", "build/gpcoll.o");
-
-  boilerplate();
-  cmd_append(&cmd, "-lGL");
-  cmd_append(&cmd, "-Icontrib/stb");
-  compilefile("src/gfxtex.c", "build/gfxtex.o");
-
-  boilerplate();
-  cmd_append(&cmd, "-lGL");
-  cmd_append(&cmd, "-lGLX");
-  compilefile("src/gfxobj.c", "build/gfxobj.o");
-
-  boilerplate();
-  cmd_append(&cmd, "-lGL");
-  cmd_append(&cmd, "-lGLX");
-  compilefile("src/gfxterrain.c", "build/gfxterrain.o");
-
-  boilerplate();
-  cmd_append(&cmd, "-Icontrib/stb");
-#if defined(__APPLE__)
-  cmd_append(&cmd, "-I/opt/homebrew/opt/openal-soft/include");
+  memset(&b, 0, sizeof(b));
+#if defined(_WIN32)
+  b.tgt = TGT_WIN;
+#else
+  b.tgt = TGT_LINUX;
 #endif
-  compilefile("src/sfxal.c", "build/sfxal.o");
+  for (a = 1; a < argc; a++) {
+    if      (!strcmp(argv[a], "release")) { b.release = 1; }
+    else if (!strcmp(argv[a], "debug")) { b.release = 0; }
+    else if (!strcmp(argv[a], "linux")) {
+      b.tgt = TGT_LINUX;
+    }
+    else if (!strcmp(argv[a], "win")) {
+      b.tgt = TGT_WIN;
+    }
+    /*
+    else if (!strcmp(argv[a], "debug") && (b.release != 1)) { b.release = 0; }
+    else if (!strcmp(argv[a], "linux") && (b.tgt != TGT_WIN)) {
+      b.tgt = TGT_LINUX;
+    }
+    else if (!strcmp(argv[a], "win") && (b.tgt != TGT_LINUX)) {
+      b.tgt = TGT_WIN;
+    }
+    */
+    /*
+    else if (!strcmp(argv[a], "linux") && (b.tgt == TGT_WIN)) {
+      fprintf(stderr, "main: You can't have a build target GNU/Linux and "
+          "Windows at the same time! What were you thinking?!\n");
+          return 1;
+    }
+    else if (!strcmp(argv[a], "win") && (b.tgt == TGT_LINUX)) {
+      fprintf(stderr, "main: You can't have a build target GNU/Linux and "
+          "Windows at the same time! What were you thinking?!\n");
+          return 1;
+    }
+    else if (!strcmp(argv[a], "debug") && (b.release == 1)) {
+      fprintf(stderr, "main: You can't have a build be 'release' and 'debug' "
+          "at the same time! What were you thinking?!\n");
+          return 1;
+    }
+    */
+  }
+  if (b.tgt == TGT_LINUX) {
+    b.cc = "gcc"; b.ar = "ar";
+    b.platform = "linmain.c"; b.exe = "scrap";
+  }
+  else {
+    b.cc = WINCC; b.ar = WINAR;
+    b.platform = "winmain.c"; b.exe = "scrap.exe";
+  }
+  b.dir = temp_sprintf("build/%s-%s",
+    b.tgt == TGT_LINUX? "linux" : "win",
+    b.release ? "release" : "debug");
+  if (!mkdir_if_not_exists("build")) { return 1; }
+  if (!mkdir_if_not_exists(b.dir)) { return 1; }
 
-#if defined(__linux__)
-  boilerplate();
-  cmd_append(&cmd, "-lX11");
-  compilefile("src/linmain.c", "build/linmain.o");
-#endif
+  neng = ngame = 0;
+  for (i = 0; i < NUNITS; i++) {
+    obj = objpath(&b, units[i].src);
+    if (!compile(&b, units[i].src, units[i].extra, obj)) { return 1; }
+    if (units[i].engine) { engobjs[neng++] = obj; }
+    else { gameobjs[ngame++] = obj; }
+  }
+  platobj = objpath(&b, b.platform);
+  if (!compile(&b, b.platform, NULL, platobj)) { return 1; }
 
-#if defined(__linux__)
-	cmd_append(&cmd, CC, "-g", "-fPIE", "-pie", "-o", "scrap",
-    "-lX11", "-L/opt/X11/lib/", "-lm", "-lGL", "-lGLX", "-lGLU",
-    "-lopenal",
-   /* "-lasound", "-lmpg123", "-lpthread", */\
-   "build/gpnpc.o", "build/gpclock.o",
-    "build/gfxgl.o", "build/gpplayer.o", "build/gfxobj.o", "build/gpchar.o",
-    "build/gfxterrain.o", "build/linmain.o", "build/gfxprim.o", "build/gpcoll.o",
-    "build/gfxttf.o", "build/gpinteractable.o", "build/gpsave.o", "build/gplevel.o",
-    "build/gptable.o", "build/gpinventory.o", "build/gfxtex.o", 
-    "build/gpworldspawn.o", "build/sfxal.o", "build/gpgame.o", "build/gpmove.o",
-    "build/scrapgame.o"
-    );
-	if (!cmd_run(&cmd)) { return 1; }
-#elif defined(__APPLE__)
-  /* TODO: Fix wcocoa & opengl on mac
-	cmd_append(&cmd, CC, "-g", "-fPIE", "-pie", "-o", "scrap-cocoa",
-    "-lX11", "-L/opt/X11/lib/", "-lm", "-lGL", "-framework", "OpenGL", "-framework", "Cocoa", "-lpthread",
-    "-framework", "AudioToolbox", "-framework", "AudioUnit", "-framework", "CoreAudio",
-    "build/main.o", "build/gfxgl.o", "build/game.o", "build/gfx.o", "build/event.o", "build/sfxcore.o",
-    "build/gfxobj.o", "build/wcocoa.o");
-  */
-	cmd_append(&cmd, CC, "-g", "-fPIE", "-pie", "-o", "scrap-cocoa",
-    "-L/opt/X11/lib", "-lX11", "-lm", "-lpthread", "-L/opt/homebrew/lib",
-    "-lmpg123",
-    "-framework", "AudioToolbox", "-framework", "AudioUnit", "-framework", "CoreAudio",
-    "build/main.o", "build/game.o", "build/gfx.o", "build/event.o",
-    "build/gfxobj.o", "build/wquartz.o", "build/gfxsw.o", "build/vm.o",
-    "build/sfxca.o");
-	if (!cmd_run(&cmd)) { return 1; }
-  cmd_append(&cmd, CC, "-g", "-fPIE", "-pie", "-o", "scc-darwin", "build/scc.o");
-	if (!cmd_run(&cmd)) { return 1; }
-#endif
+  /* archive the engine, remove old archive so old sources don't linger */
+  lib = temp_sprintf("%s/libscrap.a", b.dir);
+  remove(lib);
+  cmd_append(&cmd, b.ar, "rcs", lib);
+  for (i = 0; i < neng; i++) { cmd_append(&cmd, engobjs[i]); }
+  if (!cmd_run(&cmd)) { return 1; }
+
+  cmd_append(&cmd, b.cc, "-o", b.exe);
+  if (!b.release) { cmd_append(&cmd, "-g"); }
+  cmd_append(&cmd, platobj);
+  for (i = 0; i < ngame; i++) { cmd_append(&cmd, gameobjs[i]); }
+  cmd_append(&cmd, lib);
+  if (b.tgt == TGT_LINUX) {
+    cmd_append(&cmd, "-fPIE", "-pie",
+        "-lX11", "-lGL", "-lGLX", "-lGLU", "-lopenal", "-lm");
+  } else {
+    cmd_append(&cmd, "-L" OPENALWIN "/libs/Win64", "-lOpenAL32",
+        "-lglu32", "-lopengl32", "-lgdi32");
+    if (b.release) { cmd_append(&cmd, "-mwindows"); }
+  }
+  if (!cmd_run(&cmd)) { return 1; }
+  return 0;
 }
