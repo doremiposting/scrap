@@ -12,6 +12,7 @@
 #define MAXLVLENTS 128
 #define MAXMARKERS 32
 #define MAXLVLLIGHTS 32
+#define MAXLVLEXITS 16
 #define LVLASSETDIR "assets/"
 /* some helper macros for string lengths in sscanf() */
 /* XXX: two levels of macro argument expands before # stringifies */
@@ -43,6 +44,14 @@ typedef struct {
   float lin, quad;
 } Lvllight;
 
+typedef struct {
+  char name[LVLNAMELEN];
+  float x, y, z;
+  Aabbshape box;
+  char zone[LVLNAMELEN];
+  char marker[LVLNAMELEN];
+} Lvlexit;
+
 int lvlload(const char *fn);
 void lvlunload();
 const char * lvlzone();
@@ -51,5 +60,7 @@ const Lvlmarker * lvlmarker(const char *name);
 Visent * lvlent(const char *name);
 int lvllightcnt();
 const Lvllight * lvllightat(int idx);
+int lvlexitcnt();
+const Lvlexit * lvlexitat(int idx);
 
 #endif /* GPLEVEL_H */

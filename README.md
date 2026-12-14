@@ -16,4 +16,4 @@ $ ./nob (debug|release) (linux|win)
 $ cp ./contrib/openal-soft/bin/Win64/soft_oal.dll ./OpenAL32.dll
 ```
 
-<img src="./docres/2026-09-21-155056_1916x1041_scrot.png">
+<img src="./docres/2026-12-14-105847_1147x1041_scrot.png">

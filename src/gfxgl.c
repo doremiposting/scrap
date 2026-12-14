@@ -207,6 +207,7 @@ static void
 drawcollview() {
   int i;
   float fx, fy, fz;
+  const Lvlexit *e;
   glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT);
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_LIGHTING);
@@ -225,6 +226,11 @@ drawcollview() {
       staticentities[i]->shape.aabb.hx,
       staticentities[i]->shape.aabb.hy,
       staticentities[i]->shape.aabb.hz);
+  }
+  glColor3f(1.0f, 0.0f, 1.0f);
+  for (i = 0; i < lvlexitcnt(); i++) {
+    e = lvlexitat(i);
+    drawaabb(e->x, e->y, e->z, e->box.hx, e->box.hy, e->box.hz);
   }
   fx = P->x; fy = P->y - P->foot; fz = P->z;
   glColor3f(1.0f, 1.0f, 1.0f);

@@ -26,3 +26,13 @@ aabbcomp (
   }
   return 1;
 }
+
+int
+aabbovlp(
+    float ax, float ay, float az, const Aabbshape *a,
+    float bx, float by, float bz, const Aabbshape *b
+    ) {
+  return fabsf(bx - ax) < a->hx + b->hx &&
+         fabsf(by - ay) < a->hy + b->hy &&
+         fabsf(bz - az) < a->hz + b->hz;
+}

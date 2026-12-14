@@ -8,6 +8,7 @@
 int gameinit(int audiook);
 void gamekill();
 int gameenter(const char *zone, int respawn);
+int gamespawnat(const char *marker);
 void gamerespawn();
 void gamereload();
 const char *gamezone();

@@ -24,5 +24,9 @@ int aabbcomp(
     float bx, float by, float bz, const Aabbshape *b,
     float *pushx, float *pushy, float *pushz
 );
+int aabbovlp(
+    float ax, float ay, float az, const Aabbshape *a,
+    float bx, float by, float bz, const Aabbshape *b
+);
 
 #endif /* GPCOLL_H */

@@ -22,6 +22,8 @@ static Lvlmarker markers[MAXMARKERS];
 static int markercnt;
 static Lvllight lights[MAXLVLLIGHTS];
 static int lightcnt;
+static Lvlexit exits[MAXLVLEXITS];
+static int exitcnt;
 static const char *curfn;
 
 static int levelzone(const char *args, int lineno);
@@ -33,6 +35,7 @@ static int lvlitem(const char *args, int lineno);
 static int levelbox(const char *args, int lineno);
 static int levelcollide(const char *args, int lineno);
 static int levellight(const char *args, int lineno);
+static int levelexit(const char *args, int lineno);
 
 static const struct {
   const char *kw;
@@ -47,6 +50,7 @@ static const struct {
   { "box", levelbox },
   { "collide", levelcollide },
   { "light", levellight },
+  { "exit", levelexit },
 };
 #define NHANDLERS (sizeof handlers / sizeof handlers[0])
 
@@ -67,6 +71,11 @@ namecheck(const char *name, int lineno) {
   for (i = 0; i < markercnt; i++) {
     if (!strcmp(markers[i].name, name)) {
       return lvlerr(lineno, "duplicate marker name");
+    }
+  }
+  for (i = 0; i < exitcnt; i++) {
+    if (!strcmp(exits[i].name, name)) {
+      return lvlerr(lineno, "duplicate exit name");
     }
   }
   return 0;
@@ -338,6 +347,33 @@ levellight(const char *args, int lineno) {
   return 0;
 }
 
+static int
+levelexit(const char *args, int lineno) {
+  Lvlexit *e;
+  if (exitcnt >= MAXLVLEXITS) {
+    fprintf(stderr, "levelexit: %d: too many exits (have %d, max %d)\n",
+        lineno, exitcnt, MAXLVLEXITS);
+    return -1;
+  }
+  e = &exits[exitcnt];
+  if (sscanf(args, NAMEFMT " %f %f %f %f %f %f " NAMEFMT " " NAMEFMT,
+        e->name, &e->x, &e->y, &e->z, &e->box.hx, &e->box.hy, &e->box.hz,
+        e->zone, e->marker) != 9) {
+    return lvlerr(lineno, "usage: exit <name> x y z hx hy hz <zone> <marker>");
+  }
+  if (namecheck(e->name, lineno) < 0) {
+    fprintf(stderr, "levelexit: %d: name %s rejected by namecheck()\n",
+        lineno, e->name);
+    return -1;
+  }
+  if (e->box.hx <= 0.0f || e->box.hy <= 0.0f || e->box.hz <= 0.0f) {
+    return lvlerr(lineno, "lvlexit: half-extents cannot be less than 0");
+  }
+  e->y += e->box.hy;
+  exitcnt++;
+  return 0;
+}
+
 int
 lvlload(const char *fn) {
   FILE *f;
@@ -395,6 +431,7 @@ void
 lvlunload() {
   int i;
   lightcnt = 0;
+  exitcnt = 0;
   ntrctclear();
   worlditemclear();
   for (i = 0; i < entcnt; i++) {
@@ -439,4 +476,12 @@ const Lvllight *
 lvllightat(int idx) {
   if (idx < 0 || idx >= lightcnt) { return NULL; }
   return &lights[idx];
+}
+
+int lvlexitcnt() { return exitcnt; }
+
+const Lvlexit *
+lvlexitat(int idx) {
+  if (idx < 0 || idx >= exitcnt) { return NULL; }
+  return &exits[idx];
 }

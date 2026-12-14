@@ -69,6 +69,7 @@ cflags(const Build *b) {
       "-Wimplicit-fallthrough", "-Werror=implicit",
       "-Werror=incompatible-pointer-types", "-Werror=int-conversion",
       "-Werror=format", "-Werror=float-conversion",
+  /*  "-Wdouble-promotion", */
       "-Werror=stringop-overread", "-Werror=stringop-overflow");
   if (b->release) { cmd_append(&cmd, "-O2", "-DNDEBUG"); }
   else {

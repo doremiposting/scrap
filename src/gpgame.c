@@ -21,8 +21,10 @@
 #define DROPOFFSET 1.5f
 
 static char curzone[LVLNAMELEN];
+static int exitarmed;
 
 void dropselecteditem();
+static void exitcheck();
 
 static void
 gamekeydown(Scrapkey k) {
@@ -64,6 +66,7 @@ gamekeydown(Scrapkey k) {
 
 static void
 gameframe(double dt) {
+  exitcheck();
   movecamfollow();
   clockupdate(dt);
   npcupdate();
@@ -91,6 +94,38 @@ loadzonefile(const char *zone) {
         "(zone ID must match filename)\n", path, lvlzone(), zone);
   }
   return 0;
+}
+
+static void
+exitcheck() {
+  const Lvlexit *e;
+  char zone[LVLNAMELEN], marker[LVLNAMELEN];
+  float px, py, pz;
+  int i, hit;
+  px = P->x + P->shape.offx;
+  py = P->y + P->shape.offy;
+  pz = P->z + P->shape.offz;
+  hit = -1;
+  for (i = 0; i < lvlexitcnt(); i++) {
+    e = lvlexitat(i);
+    if (aabbovlp(px, py, pz, &P->shape.aabb, e->x, e->y, e->z, &e->box)) {
+      hit = i;
+      break;
+    }
+  }
+  if (hit < 0) { exitarmed = 1; return; }
+  if (!exitarmed) { return; }
+  e = lvlexitat(hit);
+  snprintf(zone, sizeof(zone), "%s", e->zone);
+  snprintf(marker, sizeof(zone), "%s", e->marker);
+  if (gameenter(zone, 0) < 0) {
+    gamerespawn();
+  } else if (!gamespawnat(marker)) {
+    fprintf(stderr, "exitcheck: zone '%s' has no marker '%s', "
+        "using default '%s'\n",
+        zone, marker, SPAWNMARKER);
+    gamerespawn();
+  }
 }
 
 void
@@ -150,6 +185,7 @@ gameenter(const char *zone, int respawn) {
   if (zone != curzone) {
     snprintf(curzone, sizeof(curzone), "%s", zone);
   }
+  exitarmed = 0;
   rc = 0;
   if (loadzonefile(curzone) < 0) {
     rc = -1;
@@ -165,14 +201,25 @@ gameenter(const char *zone, int respawn) {
   return rc;
 }
 
+int
+gamespawnat(const char *marker) {
+  const Lvlmarker *m;
+  m = lvlmarker(marker);
+  if (!m) { return 0; }
+  playermove2(m->x, m->y + P->foot, m->z);
+  P->yaw = m->yaw;
+  P->dx = P->dy = P->dx = 0.0f;
+  P->fallacc = 0.0f;
+  P->mv = PLAYER_STANDING;
+  if (P->view->cm == CAMERA_FOLLOW) {
+    P->view->yaw = P->yaw + (float)M_PI;
+  }
+  return 1;
+}
+
 void
 gamerespawn() {
-  const Lvlmarker *m;
-  m = lvlmarker(SPAWNMARKER);
-  if (m) {
-    playermove2(m->x, m->y + P->foot, m->z);
-    P->yaw = m->yaw;
-  }
+  gamespawnat(SPAWNMARKER);
 }
 
 void
