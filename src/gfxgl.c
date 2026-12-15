@@ -126,7 +126,6 @@ glinit() {
   glEnable(GL_COLOR_MATERIAL);
   glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
   tp = loadobj("assets/teapot.obj");
-  terrbuildup();
   lanternmesh = loadobj("assets/badlantern.obj");
   glLightfv(GL_LIGHT1, GL_DIFFUSE, lanterncol);
   glLightfv(GL_LIGHT1, GL_SPECULAR, lanterncol);
@@ -141,7 +140,6 @@ glinit() {
 
 void
 glkill() {
-  terrteardown();
   ttffreeatlas(&hudfont);
   killmesh(lanternmesh);
   killmesh(tp);
@@ -171,14 +169,25 @@ drawmesh(const Mesh *m) {
 
 void
 drawterrain() {
+  const TV *v;
+  const unsigned int *ix;
+  size_t n;
+  static int once = 1;
+  if (!terrdrawdata(&v, &ix, &n)) {
+    if (once) {
+      fprintf(stderr, "drawterrain: failed to receive meaningful terrain data\n");
+      once = 0;
+    }
+    return;
+  }
   glEnableClientState(GL_VERTEX_ARRAY);
   glEnableClientState(GL_NORMAL_ARRAY);
-  glVertexPointer(3, GL_FLOAT, sizeof(TV), tvfield);
-  glNormalPointer(GL_FLOAT, sizeof(TV),
-      (const char *)tvfield + offsetof(TV, nx));
-  glDrawElements(GL_TRIANGLES, (int)triiacnt, GL_UNSIGNED_INT, triia);
+  glVertexPointer(3, GL_FLOAT, sizeof(TV), v);
+  glNormalPointer(GL_FLOAT, sizeof(TV), (const char *)v + offsetof(TV, nx));
+  glDrawElements(GL_TRIANGLES, (GLsizei)n, GL_UNSIGNED_INT, ix);
   glDisableClientState(GL_NORMAL_ARRAY);
   glDisableClientState(GL_VERTEX_ARRAY);
+  once = 1;
 }
 
 static void

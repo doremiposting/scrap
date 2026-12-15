@@ -8,6 +8,7 @@
 #include "gpinteractable.h"
 #include "gpworldspawn.h"
 #include "gpinventory.h"
+#include "gfxterrain.h"
 
 #define DEG2RAD ((float)(M_PI/180.0))
 #define LINELEN 256
@@ -24,6 +25,7 @@ static Lvllight lights[MAXLVLLIGHTS];
 static int lightcnt;
 static Lvlexit exits[MAXLVLEXITS];
 static int exitcnt;
+static int terrainset;
 static const char *curfn;
 
 static int levelzone(const char *args, int lineno);
@@ -36,6 +38,7 @@ static int levelbox(const char *args, int lineno);
 static int levelcollide(const char *args, int lineno);
 static int levellight(const char *args, int lineno);
 static int levelexit(const char *args, int lineno);
+static int levelterrain(const char *args, int lineno);
 
 static const struct {
   const char *kw;
@@ -51,6 +54,7 @@ static const struct {
   { "collide", levelcollide },
   { "light", levellight },
   { "exit", levelexit },
+  { "terrain", levelterrain },
 };
 #define NHANDLERS (sizeof handlers / sizeof handlers[0])
 
@@ -324,7 +328,7 @@ levellight(const char *args, int lineno) {
   Lvllight *l;
   Visent *v;
   if (lightcnt >= MAXLVLLIGHTS) {
-    fprintf(stderr, "levellight: %d: too many lights (have %d, max %d)",
+    fprintf(stderr, "levellight: %d: too many lights (have %d, max %d)\n",
         lineno, lightcnt, MAXLVLLIGHTS);
     return -1;
   }
@@ -367,10 +371,31 @@ levelexit(const char *args, int lineno) {
     return -1;
   }
   if (e->box.hx <= 0.0f || e->box.hy <= 0.0f || e->box.hz <= 0.0f) {
-    return lvlerr(lineno, "lvlexit: half-extents cannot be less than 0");
+    return lvlerr(lineno, "lvlexit: half-extents cannot be must be > 0");
   }
   e->y += e->box.hy;
   exitcnt++;
+  return 0;
+}
+
+static int
+levelterrain(const char *args, int lineno) {
+  char file[LVLPATHLEN], full[sizeof(LVLASSETDIR) + LVLPATHLEN];
+  int n;
+  if (terrainset) {
+    return lvlerr(lineno, "terrain: already have a terrain for this map, "
+        "only one terrain allowed per zone");
+  }
+  if (sscanf(args, " " PATHFMT "%n", file, &n) != 1) {
+    return lvlerr(lineno, "usage: terrain <file> [args...]");
+  }
+  snprintf(full, sizeof(full), LVLASSETDIR "%s", file);
+  if (!terrload(full, args + n)) {
+    fprintf(stderr, "levelterrain: %d: failed to load terrain file at '%s' "
+        "(was '%s')\n", lineno, full, file);
+    return -1;
+  }
+  terrainset = 1;
   return 0;
 }
 
@@ -424,6 +449,10 @@ lvlload(const char *fn) {
     fprintf(stderr, "lvlload: %s has no zone record\n", fn);
     rc = -1;
   }
+  if (!terrainset) {
+    fprintf(stderr, "lvlload: %s has no terrain record: "
+        "only statics to stand on\n", fn);
+  }
   return rc;
 }
 
@@ -432,6 +461,8 @@ lvlunload() {
   int i;
   lightcnt = 0;
   exitcnt = 0;
+  terrunload();
+  terrainset = 0;
   ntrctclear();
   worlditemclear();
   for (i = 0; i < entcnt; i++) {

@@ -117,7 +117,7 @@ exitcheck() {
   if (!exitarmed) { return; }
   e = lvlexitat(hit);
   snprintf(zone, sizeof(zone), "%s", e->zone);
-  snprintf(marker, sizeof(zone), "%s", e->marker);
+  snprintf(marker, sizeof(marker), "%s", e->marker);
   if (gameenter(zone, 0) < 0) {
     gamerespawn();
   } else if (!gamespawnat(marker)) {
@@ -208,7 +208,7 @@ gamespawnat(const char *marker) {
   if (!m) { return 0; }
   playermove2(m->x, m->y + P->foot, m->z);
   P->yaw = m->yaw;
-  P->dx = P->dy = P->dx = 0.0f;
+  P->dx = P->dy = P->dz = 0.0f;
   P->fallacc = 0.0f;
   P->mv = PLAYER_STANDING;
   if (P->view->cm == CAMERA_FOLLOW) {

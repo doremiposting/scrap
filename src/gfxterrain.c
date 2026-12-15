@@ -1,219 +1,247 @@
+#include <stdio.h>
 #include <stdlib.h>
-#if defined(__linux__)
-#include <stddef.h>
-#endif
+#include <string.h>
 #include <math.h>
 
+#include "main.h"
 #include "gfxterrain.h"
-const int TERRAIN_WIDTH = 128;
-const int TERRAIN_HEIGHT = 128;
-const int TERRAIN_STRIDE = 2*TERRAIN_HEIGHT;
-const float TERRAIN_SPACING = 1.0f;
-TV *tvfield;
-unsigned int *triia;
-size_t triiacnt;
-TVFT *ttris;
 
-float
-terrainheight(int x, int y) {
-  return (sinf((float)x*0.1f) * cosf((float)y*0.1f));
-}
-float
-terrainheightf(float x, float y) {
-  return (sinf((float)x*0.1f) * cosf((float)y*0.1f));
-}
+#define TERRSTEP 0.5f
+#define TERRMAXDIM 4097
 
+typedef enum { TERR_NONE, TERR_HEIGHTFIELD } Terrkind;
 
-static void
-terrainnormalat(int i, int j, float *nx, float *ny, float *nz) {
-  float dhdx, dhdz, len;
-  dhdx = -0.1f * sinf((float)i*0.1f) * sinf((float)j*0.1f);
-  dhdz = 0.1f * cosf((float)i*0.1f) * cosf((float)j*0.1f);
-  *nx = -dhdx; *ny = 1.0f; *nz = -dhdz;
-  len = sqrtf((*nx)*(*nx) + (*ny)*(*ny) + (*nz)*(*nz));
-  *nx /= len; *ny /= len; *nz /= len;
-}
+static Terrkind kind;
+static TV *verts;
+static unsigned int *idx;
+static size_t idxc;
 
-TV *
-newtvfield() {
-  TV *t;
-  t = calloc(4 * (size_t)TERRAIN_WIDTH * (size_t)TERRAIN_HEIGHT + 1, sizeof(TV));
-  if (!t) { return NULL; }
-  else { return t; }
-}
-
-unsigned int *
-newtvindexarray() {
-  unsigned int *t;
-  t = calloc(6 * 4 * (size_t)TERRAIN_WIDTH * (size_t)TERRAIN_HEIGHT + 1, sizeof(unsigned int));
-  if (!t) { return NULL; }
-  else { return t; }
-}
+static int hfw, hfh;
+static float hfcell, hfox, hfoz;
+static float *hts;
 
 void
-destroytvfield(TV *t) { if (t) { free(t); } }
+terrunload() {
+  free(verts); verts = NULL;
+  free(idx); idx = NULL;
+  free(hts); hts = NULL;
+  idxc = 0;
+  hfw = hfh = 0;
+  kind = TERR_NONE;
+}
 
-void
-buildtvs() {
-  int i, j;
-  for (i = -TERRAIN_HEIGHT; i < TERRAIN_HEIGHT; i++) {
-    for (j = -TERRAIN_WIDTH; j < TERRAIN_WIDTH; j++) {
-      /* XXX: Don't forget that Z is not up,
-       * no matter how much your instincts fight you... */
-      tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].x = (float)j*TERRAIN_SPACING;
-      tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].z = (float)i*TERRAIN_SPACING;
-      tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].y = terrainheight(i, j);
-      terrainnormalat(i, j,
-          &tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].nx,
-          &tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].ny,
-          &tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].nz);
+static int
+pgmskip(FILE *f) {
+  int c;
+  for (;;) {
+    c = fgetc(f);
+    if (c == '#') {
+      while (c != '\n' && c != EOF) { c = fgetc(f); }
+    } else if (c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+      return c;
     }
   }
 }
 
-TVFT *
-newtriangles() {
-  TVFT *t;
-  t = calloc(4 * 2 * (size_t)TERRAIN_WIDTH * (size_t)TERRAIN_HEIGHT + 1, sizeof(TVFT));
-  if (!t) { return NULL; }
-  else { return t;}
+static int
+pgmint(FILE *f, int *out) {
+  int c, v;
+  c = pgmskip(f);
+  if (c < '0' || c > '9') { return 0; }
+  v = 0;
+  while (c >= '0' && c <= '9') {
+    if (v > 1000000) { return 0; }
+    v = v * 10 + (c - '0');
+    c = fgetc(f);
+  }
+  if (c != ' ' && c != '\t' && c != '\n' && c != '\r') { return 0; }
+  *out = v;
+  return 1;
 }
 
-void
-destroytriangles(TVFT *t) { if (t) { free(t); } }
+static float *
+loadpgm(const char *path, int *w, int *h) {
+  FILE *f;
+  char magic[2];
+  unsigned char *raw;
+  float *out;
+  int maxv, bpp;
+  size_t n, i;
+  f = fopen(path, "rb");
+  if (!f) {
+    fprintf(stderr, "loadpgm: couldn't open %s\n", path);
+    return NULL;
+  }
+  raw = NULL;
+  out = NULL;
+  if (fread(magic, 1, 2, f) != 2 || magic[0] != 'P' || magic[1] != '5') {
+    fprintf(stderr, "loadpgm: %s isn't a binary PGM (P5)\n", path);
+    goto done;
+  }
+  if (!pgmint(f, w) || !pgmint(f, h) || !pgmint(f, &maxv)) {
+    fprintf(stderr, "loadpgm: %s has a malformed header\n", path);
+    goto done;
+  }
+  if (*w < 2 || *h < 2 || *w > TERRMAXDIM || *h > TERRMAXDIM ||
+      maxv < 1 || maxv > 65535) {
+    fprintf(stderr, "loadpgm: %s: unsupported size %dx%d or maxval %d\n",
+        path, *w, *h, maxv);
+    goto done;
+  }
+  bpp = (maxv > 255) ? 2 : 1;
+  n = (size_t)*w * (size_t)*h;
+  raw = calloc(n, (size_t)bpp);
+  if (!raw) {
+    fprintf(stderr, "loadpgm: memory allocation failed for %s\n", path);
+    goto done;
+  }
+  out = calloc(n, sizeof(float));
+  if (!out) {
+    fprintf(stderr, "loadpgm: memory allocation failed for %s\n", path);
+    /* free(out); out = NULL; */
+    goto done;
+  }
+  if (fread(raw, (size_t)bpp, n, f) != n) {
+    fprintf(stderr, "loadpgm: %s truncated\n", path);
+    free(out); out = NULL;
+    goto done;
+  }
+  for (i = 0; i < n; i++) {
+    out[i] = (bpp == 2 ? (float)((raw[2*i] << 8) | raw[2*i+1])
+          : (float)raw[i]) / (float)maxv;
+  }
+done:
+  free(raw);
+  fclose(f);
+  return out;
+}
 
-/* XXX:
-IF THE TV LOOKS LIKE
-A---B
-|   |
-C---D
-WE NEED TO TRAVERSE TRIANGLES AS
-A---B
-| / |
-C---D
-A->B->C, THEN B->D->C
-XXX: ACTUALLY STRIKE THAT, YOU HAVE TO DO IT THE OTHER WAY AROUND
-C->B->A, THEN C->D->B
-OTHERWISE YOU TURN ON BACK-FACE CULLING AND THE FUCKIN THIS ONLY
-VISIBLE FROM BELOW, LMFAO
-*/
-void
-buildia() {
-  int i, j, k, base;
-  for (i = -TERRAIN_HEIGHT; i < TERRAIN_HEIGHT-1; i++) {
-    for (j = -TERRAIN_WIDTH; j < TERRAIN_WIDTH-1; j++) {
-      k = (i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH);
-      base = 6*k;
-      triia[base] = (unsigned int)k+(unsigned int)TERRAIN_STRIDE;
-      triia[base+1] = (unsigned int)k+1;
-      triia[base+2] = (unsigned int)k;
-      triia[base+3] = (unsigned int)k+(unsigned int)TERRAIN_STRIDE;
-      triia[base+4] = (unsigned int)k+1+(unsigned int)TERRAIN_STRIDE;
-      triia[base+5] = (unsigned int)k+1;
-      triiacnt += 6;
+static int
+buildheightfield(const float *n01, int w, int h,
+    float cell, float scale, float base) {
+  int r, c, k;
+  size_t q;
+  float hl, hr, hd, hu, dx, dz, len;
+  hts = calloc((size_t)w * (size_t)h, sizeof(float));
+  verts = calloc((size_t)w * (size_t)h, sizeof(TV));
+  idx = calloc((size_t)(w-1) * (size_t)(h-1) * 6, sizeof(unsigned int));
+  if (!hts || !verts || !idx) {
+    fprintf(stderr, "buildheightfield: failed to allocate memory\n");
+    terrunload();
+    return 0;
+  }
+  hfw = w; hfh = h; hfcell = cell;
+  hfox = -0.5f * (float)(w-1) * cell;
+  hfoz = -0.5f * (float)(h-1) * cell;
+  for (k = 0; k < w * h; k++) { hts[k] = base + n01[k] * scale; }
+
+  for (r = 0; r < h; r++) {
+    for (c = 0; c < w; c++) {
+      k = r * w + c;
+      verts[k].x = hfox + (float)c * cell;
+      verts[k].z = hfoz + (float)r * cell;
+      verts[k].y = hts[k];
+      hl = hts[r*w + (c > 0 ? c - 1 : c)];
+      hr = hts[r*w + (c < w-1 ? c + 1 : c)];
+      hd = hts[(r > 0 ? r - 1 : r) * w + c];
+      hu = hts[(r < h-1 ? r + 1 : r) * w + c];
+      dx = (hr - hl) / ((float)((c > 0) + (c < w - 1)) * cell);
+      dz = (hu - hd) / ((float)((r > 0) + (r < h - 1)) * cell);
+      len = sqrtf(dx*dx + 1.0f + dz*dz);
+      verts[k].nx = -dx / len;
+      verts[k].ny = 1.0f / len;
+      verts[k].nz = -dz / len;
     }
   }
-}
-void
-buildtvfts() {
-  int i, j, k;
-  for (i = -TERRAIN_HEIGHT; i < TERRAIN_HEIGHT; i++) {
-    for (j = -TERRAIN_WIDTH; j < TERRAIN_WIDTH; j++) {
-      k = 0;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].a.x =
-        tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].x;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].a.y =
-        tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].y;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].a.z =
-        tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].z;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].b.x =
-        tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)+1].x;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].b.y =
-        tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)+1].y;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].b.z =
-        tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)+1].z;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].c.x =
-        tvfield[((i+TERRAIN_HEIGHT)+1)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].x;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].c.y =
-        tvfield[((i+TERRAIN_HEIGHT)+1)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].y;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].c.z =
-        tvfield[((i+TERRAIN_HEIGHT)+1)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].z;
-      k = 1;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].a.x =
-        tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)+1].x;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].a.y =
-        tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)+1].y;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].a.z =
-        tvfield[(i+TERRAIN_HEIGHT)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)+1].z;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].b.x =
-        tvfield[((i+TERRAIN_HEIGHT)+1)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)+1].x;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].b.y =
-        tvfield[((i+TERRAIN_HEIGHT)+1)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)+1].y;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].b.z =
-        tvfield[((i+TERRAIN_HEIGHT)+1)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)+1].z;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].c.x =
-        tvfield[((i+TERRAIN_HEIGHT)+1)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].x;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].c.y =
-        tvfield[((i+TERRAIN_HEIGHT)+1)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].y;
-      ttris[2*((i+TERRAIN_HEIGHT)*TERRAIN_STRIDE+(j+TERRAIN_WIDTH))+k].c.z =
-        tvfield[((i+TERRAIN_HEIGHT)+1)*TERRAIN_STRIDE + (j+TERRAIN_WIDTH)].z;
+
+  q = 0;
+  for (r = 0; r < h-1; r++) {
+    for (c = 0; c < w-1; c++) {
+      k = r * w + c;
+      /* C->B->A->C->D->B */
+      idx[q++] = (unsigned int)(k+w);
+      idx[q++] = (unsigned int)(k+1);
+      idx[q++] = (unsigned int)k;
+      idx[q++] = (unsigned int)(k+w);
+      idx[q++] = (unsigned int)(k+w+1);
+      idx[q++] = (unsigned int)(k+1);
     }
   }
+  idxc = q;
+  kind = TERR_HEIGHTFIELD;
+  return 1;
 }
 
-/* NOTE: Returns 0 if (x,z) is outside the mesh. */
-/* NOTE: Splits here must match buildia() in winding. */
-int
-terrainheightat(float x, float z, float *h) {
-  int cx, cz, base;
+static int
+hffloor(float x, float z, float *out) {
+  int cx, cz, k;
   float fx, fz, h00, h10, h01, h11;
-
-  fx = x / TERRAIN_SPACING; fz = z / TERRAIN_SPACING;
-  cx = (int)floorf(fx); cz = (int)floorf(fz);
-  if (cx < -TERRAIN_WIDTH || cx > TERRAIN_WIDTH-2) { return 0; }
-  if (cz < -TERRAIN_HEIGHT || cz > TERRAIN_HEIGHT-2) { return 0; }
-  fx -= (float)cx; fz -= (float)cz;
-  base = (cz + TERRAIN_HEIGHT) * TERRAIN_STRIDE + (cx + TERRAIN_WIDTH);
-  h00 = tvfield[base].y;
-  h10 = tvfield[base+1].y;
-  h01 = tvfield[base + TERRAIN_STRIDE].y;
-  h11 = tvfield[base + TERRAIN_STRIDE+1].y;
+  fx = (x - hfox) / hfcell;
+  fz = (z - hfoz) / hfcell;
+  cx = (int)floorf(fx);
+  cz = (int)floorf(fz);
+  if (cx < 0 || cx > hfw - 2 || cz < 0 || cz > hfh - 2) { return 0; }
+  fx -= (float)cx;
+  fz -= (float)cz;
+  k = cz * hfw + cx;
+  h00 = hts[k];
+  h10 = hts[k+1];
+  h01 = hts[k+hfw];
+  h11 = hts[k+hfw+1];
   if (fx + fz <= 1.0f) {
-    *h = h00 + fx*(h10-h00) + fz*(h01-h00);
+    /* triange A-B-C */
+    *out = h00 + fx * (h10-h00) + fz * (h01-h00);
   } else {
-    *h = h11 + (1.0f-fx)*(h01-h11) + (1.0f-fz)*(h10-h11);
+    /* triangle B-D-C */
+    *out = h11 + (1.0f - fx) * (h01-h11) + (1.0f - fz) * (h10-h11);
   }
   return 1;
+}
+
+int
+terrload(const char *path, const char *args) {
+  const char *ext;
+  float cell, scale, base, *n01;
+  int w, h, ok;
+  terrunload();
+  ext = strrchr(path, '.');
+  if (ext && !strcmp(ext, ".pgm")) {
+    if (sscanf(args, "%f %f %f", &cell, &scale, &base) != 3 || cell <= 0.0f) {
+      fprintf(stderr, "terrload: %s: expected <cell size> <height scale> "
+          "<base height>\n", path);
+      return 0;
+    }
+    n01 = loadpgm(path, &w, &h);
+    if (!n01) { return 0; }
+    ok = buildheightfield(n01, w, h, cell, scale, base);
+    free(n01);
+    return ok;
+  }
+  fprintf(stderr, "terrload: %s: unsupported terrain type\n", path);
+  return 0;
+}
+
+int
+terrdrawdata(const TV **v, const unsigned int **ix, size_t *n) {
+  if (kind == TERR_NONE) { return 0; }
+  *v = verts;
+  *ix = idx;
+  *n = idxc;
+  return 1;
+}
+
+int
+terrfloorat(float x, float fromy, float z, float *h) {
+  UNUSED(fromy);
+  if (kind == TERR_HEIGHTFIELD) { return hffloor(x, z, h); }
+  return 0;
 }
 
 int
 terrainpushout(float x, float feety, float z, float *pushy) {
   float ground;
-
-  if (!terrainheightat(x, z, &ground)) { return 0; }
+  if (!terrfloorat(x, feety, z, &ground)) { return 0; }
   if (feety >= ground) { return 0; }
   *pushy = ground - feety;
   return 1;
 }
-
-void
-terrbuildup() {
-  tvfield = newtvfield();
-  buildtvs();
-  triia = newtvindexarray();
-  triiacnt = 0;
-  buildia();
-  /*
-  ttris = newtriangles();
-  buildtvfts();
-  */
-}
-
-void
-terrteardown() {
-  destroytvfield(tvfield);
-  /*
-  destroytriangles(ttris);
-  */
-}
-
