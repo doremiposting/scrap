@@ -2,6 +2,7 @@
 #define GPGAME_H
 
 #define STARTZONE "field01"
+//#define STARTZONE "meshtest"
 #define DEVZONE "devroom"
 #define SPAWNMARKER "start"
 

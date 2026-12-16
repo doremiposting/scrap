@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <windowsx.h>
+#include <mmsystem.h>
 #include "scrapgl.h"
 #include <stdio.h>
 #include <string.h>
@@ -27,6 +28,10 @@ static int glready;
 static GLuint mstate;
 static int mx, my, syncyaw;
 
+typedef BOOL (WINAPI *Swapintervalfn)(int);
+static Swapintervalfn wglswapinterval;
+static int vsyncon;
+
 static Scrapkey
 vktosk(WPARAM vk) {
   switch (vk) {
@@ -48,6 +53,45 @@ vktosk(WPARAM vk) {
     default:        return SK_NONE;
   }
 }
+
+static void
+loadswapinterval() {
+  PROC p;
+  INT_PTR v;
+  p = wglGetProcAddress("wglSwapIntervalEXT");
+  /* some drivers return junk values instead of NULL for missing functions */
+  v = (INT_PTR)p;
+  if (v >= -1 && v <= 3) { wglswapinterval = NULL; return; }
+  wglswapinterval = (Swapintervalfn)(void (*)(void))p;
+}
+
+static void
+applyframecap() {
+  int want;
+  want = (framecap == FRAMECAP_VSYNC);
+  vsyncon = 0;
+  if (wglswapinterval && wglswapinterval(want ? 1 : 0)) { vsyncon = want; }
+  if (want && !vsyncon) {
+    fprintf(stderr, "applyframecap: vsync unavailable, using sleep limiter\n");
+  }
+  fprintf(stderr, "\nframecap: %s\n", framecapname(framecap));
+}
+
+static void
+limitframe(LARGE_INTEGER freq, LARGE_INTEGER *deadline) {
+  LARGE_INTEGER now;
+  long long remain;
+  DWORD ms;
+  deadline->QuadPart += (long long)((double)freq.QuadPart / DEFAULTHZ);
+  QueryPerformanceCounter(&now);
+  if (now.QuadPart >= deadline->QuadPart) { *deadline = now; return; }
+  remain = deadline->QuadPart - now.QuadPart;
+  ms = (DWORD)(remain * 1000 / freq.QuadPart);
+  if (ms > 1) { Sleep(ms - 1); } /* Sleep will oversleep, leave 1ms to spin */
+  do { QueryPerformanceCounter(&now); }
+      while (now.QuadPart < deadline->QuadPart);
+}
+
 
 static void
 mousedrag(int nx, int ny) {
@@ -94,6 +138,10 @@ windowproc(HWND hwnd, UINT umsg, WPARAM wparam, LPARAM lparam) {
         case 'P': animate = !animate; return 0;
         case 'V': showcoll = !showcoll; return 0;
         case 'L': cyclelighting(); return 0;
+        case 'F':
+          framecap = (Framecap)((framecap + 1) % FRAMECAP_END);
+          applyframecap();
+          return 0;
         case 'C':
           if (P->view->cm == CAMERA_FOLLOW) { P->view->cm = CAMERA_FREECAM; }
           else if (P->view->cm == CAMERA_FREECAM) {
@@ -192,7 +240,6 @@ setpixfmt(HDC hdc) {
   }
   return 1;
 }
-
 int WINAPI
 WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int ncmdshow) {
   HWND hwnd;
@@ -201,7 +248,8 @@ WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int ncmdshow) {
   MSG msg;
   RECT r;
   LARGE_INTEGER freq, then, now, thenr, nowr;
-  double dt, physat, bestfps, worstfps;
+  LARGE_INTEGER deadline;
+  double dt, physat, bestfps, worstfps, statacc;
   long long nowft;
   int audiook, quit;
   const double physdt = 1.0 / PHYSHZ;
@@ -219,6 +267,9 @@ WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int ncmdshow) {
   }
   fprintf(stderr, "GL RENDERER: %s\nGL version: %s\n",
       glGetString(GL_RENDERER), glGetString(GL_VERSION));
+  loadswapinterval();
+  applyframecap();
+  timeBeginPeriod(1);
   animate = 1;
   wiremesh = 1;
   showcoll = 0;
@@ -243,7 +294,9 @@ WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int ncmdshow) {
 
   QueryPerformanceFrequency(&freq);
   QueryPerformanceCounter(&then);
+  deadline = then;
   physat = 0.0;
+  statacc = 0.0f;
   bestfps = 0.0f; worstfps = DBL_MAX; nowfps = 0.0;
   msg.wParam = 0;
   quit = 0;
@@ -273,14 +326,25 @@ WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int ncmdshow) {
       QueryPerformanceCounter(&nowr);
       nowft = (long long)((nowr.QuadPart - thenr.QuadPart) * 1000000000LL
           / freq.QuadPart);
-      nowfps = 1000000000.0 / (double)nowft;
+      nowfps = dt > 0.0 ? 1.0 / dt : 0.0f;
       if (bestfps < nowfps) { bestfps = nowfps; }
       if (worstfps > nowfps) { worstfps = nowfps; }
-      fprintf(stderr, "\rFR: %.2f FPS (best %.2f, worst %.2f), FT: %lld ns",
-          nowfps, bestfps, worstfps, nowft);
+      statacc += dt;
+      if (statacc >= 0.25) {
+        statacc = 0.0;
+        fprintf(stderr, "\rFR: %.2f FPS (best %.2f, worst %.2f), FT: %lld ns",
+            nowfps, bestfps, worstfps, nowft);
+      }
+    }
+    if (framecap == FRAMECAP_SLEEP ||
+        (framecap == FRAMECAP_VSYNC && !vsyncon)) {
+      limitframe(freq, &deadline);
+    } else {
+      QueryPerformanceCounter(&deadline);
     }
   }
   game->kill();
+  timeEndPeriod(1);
   glready = 0;
   glkill();
   alkill();

@@ -144,7 +144,7 @@ playerbuildup(const char *meshfp) {
   P->view->cm = CAMERA_FOLLOW;
   /* P->x = P->y = P->z = 0; */
   P->x = P->z = 0; P->y = 3;
-  P->pitch = 0; P->yaw = 0; P->pitch = 0;
+  P->pitch = 0; P->yaw = 0; P->roll = 0;
   /* XXX: Placeholder AABB, remove me later */
   P->shape.kind = SHAPE_AABB;
   P->shape.aabb.hx = 0.4f;
@@ -173,31 +173,36 @@ playerteardown(unsigned int id) {
 void
 playermove2(float x, float y, float z) {
   P->x = x; P->y = y; P->z = z;
+  P->prevy = y; /* this is a teleport, don't search floors from old height */
 }
 void
 playermovealong(float dx, float dy, float dz) {
   P->x += dx; P->y += dy; P->z += dz;
 }
-void playerheight(float y) { P->y = y; }
+void playerheight(float y) { P->y = y; P->prevy = y; }
 #define MAXCOLLPASSES 4
 static void
 applypush(float pushx, float pushy, float pushz) {
+  float len, nx, ny, nz, vn;
+  len = sqrtf(pushx*pushx + pushy*pushy + pushz*pushz);
+  if (len <= 0.0f) { return; }
   P->x += pushx; P->y += pushy; P->z += pushz;
-  if (pushx != 0.0f) { P->dx = 0; }
-  if (pushz != 0.0f) { P->dz = 0; }
-  if (pushy > 0.0f && P->dy <= 0.0f) {
-    /* Pushed up while falling or resting */
-    P->dy = 0; P->fallacc = 0.0f; P->mv = PLAYER_STANDING;
-  } else if (pushy < 0.0f && P->dy > 0.0f) {
-    /* Bonked a ceiling, protects against hanging against it... */
-    P->dy = 0;
+  nx = pushx / len; ny = pushy / len; nz = pushz / len;
+  /* when moving into a surface,
+   * you should cancel V such that you slide along it */
+  vn = P->dx*nx + P->dy*ny + P->dz*nz;
+  if (vn < 0.0f) {
+    P->dx -= vn * nx; P->dy -= vn * ny; P->dz -= vn * nz;
+  }
+  if (ny >= TERRWALKABLE && P->dy <= 0.0f) {
+    P->fallacc = 0.0f;
+    P->mv = PLAYER_STANDING;
   }
 }
 void
 playercollide() {
-  int i, j, hit;
-  float px, py, pz, sx, sy, sz, pushx, pushy, pushz;
-  
+  int i, j, hit, s;
+  float px, py, pz, sx, sy, sz, pushx, pushy, pushz, feet, r, cy;
   for (j = 0; j < MAXCOLLPASSES; j++) {
     hit = 0;
     if (P->shape.kind == SHAPE_AABB) {
@@ -217,9 +222,21 @@ playercollide() {
         }
       }
     }
-    if (terrainpushout(P->x, P->y - P->foot, P->z, &pushy)) {
+    if (terrainpushout(P->x, P->y - P->foot, P->prevy - P->foot,
+          P->z, &pushy)) {
       applypush(0.0f, pushy, 0.0f);
       hit = 1;
+    }
+    /* for terrain walls and ceilings: two spheres stacked in the body;
+     * lower one sits TERRSTEP up so short ledges are stepped on to */
+    r = P->shape.aabb.hx;
+    for (s = 0; s < 2; s++) {
+      feet = P->y - P->foot;
+      cy = feet + (s == 0 ? TERRSTEP + r : 2.0f * P->shape.aabb.hy - r);
+      if (terrpushsphere(P->x, cy, P->z, r, &pushx, &pushy, &pushz)) {
+        applypush(pushx, pushy, pushz);
+        hit = 1;
+      }
     }
     if (!hit) { break; }
   }
@@ -228,6 +245,7 @@ void
 playerintegrate(float dt, float ax, float ay, float az) {
   float speed, scale, damp;
   const float MAX = 280.0f, FRICTION = 10.0f;
+  P->prevy = P->y;
   P->dx += ax; P->dy += ay; P->dz += az;
   speed = sqrtf(P->dx*P->dx + P->dy*P->dy + P->dz*P->dz);
   if (speed > MAX) {

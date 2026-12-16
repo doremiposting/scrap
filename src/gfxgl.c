@@ -17,6 +17,7 @@
 #include "gplevel.h"
 #include "gpclock.h"
 #include "gpnpc.h"
+#include "scrapgame.h"
 
 Mesh *tp;
 Mesh *lanternmesh;
@@ -360,7 +361,7 @@ drawhud() {
   drawtxtwshadow(&hudfont, 10, 10+hudfont.ascent, buf);
   snprintf(buf, sizeof(buf), "lighting mode: %s", lightmode ? (lightmode == 2 ? "DAYLIGHT" : "NIGHTLIGHT") : "FULLBRIGHT");
   drawtxtwshadow(&hudfont, 10, 30+hudfont.ascent, buf);
-  snprintf(buf, sizeof(buf), "fps: %3.0f", nowfps);
+  snprintf(buf, sizeof(buf), "fps: %3.0f (%s)", nowfps, framecaptag(framecap));
   drawtxtwshadow(&hudfont, 10, 50+hudfont.ascent, buf);
   snprintf(buf, sizeof(buf), "botany: Lv%u, Xp: %u", P->Cl[PLEVEL_BOTANY], P->S[PLEVEL_BOTANY]);
   drawtxtwshadow(&hudfont, 10, 70+hudfont.ascent, buf);

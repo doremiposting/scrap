@@ -5,6 +5,7 @@
 #include <float.h>
 
 #include <time.h>
+#include <errno.h>
 
 #include <X11/Xlib.h>
 #include <X11/XKBlib.h>
@@ -40,6 +41,12 @@ long long dtns, physat;
 int perfstat;
 static int audiook;
 
+typedef void (*Glxswapextfn)(Display *, GLXDrawable, int);
+typedef int (*Glxswapmesafn)(unsigned int);
+static Glxswapextfn glxswapext;
+static Glxswapmesafn glxswapmesa;
+static int vsyncon;
+
 const Gameapi *game;
 
 static Scrapkey
@@ -74,6 +81,62 @@ static int visattribs[] = {
   None
 };
 
+static int
+hasglxext(const char *name) {
+  const char *s, *p;
+  size_t n;
+  s = glXQueryExtensionsString(display, screen);
+  if (!s) { return 0; }
+  n = strlen(name);
+  for (p = s; (p = strstr(p, name)) != NULL; p += n) {
+    if ((p == s || p[-1] == ' ') && (p[n] == ' ' || p[n] == '\0')) { return 1; }
+  }
+  return 0;
+}
+
+static void
+loadswapinterval() {
+  if (hasglxext("GLX_EXT_swap_control")) {
+    glxswapext = (Glxswapextfn)glXGetProcAddressARB(
+        (const GLubyte *)"glXSwapIntervalEXT");
+  }
+  if (hasglxext("GL_MESA_swap_control")) {
+    glxswapmesa = (Glxswapmesafn)glXGetProcAddressARB(
+        (const GLubyte *)"glXSwapIntervalMESA");
+  }
+}
+
+static void
+applyframecap() {
+  int want;
+  want = (framecap == FRAMECAP_VSYNC) ? 1 : 0;
+  vsyncon = 0;
+  if (glxswapext) {
+    glxswapext(display, window, want);
+    vsyncon = want;
+  } else if (glxswapmesa) {
+    if (glxswapmesa((unsigned int)want) == 0) { vsyncon = want; }
+  }
+  if (want && !vsyncon) {
+    fprintf(stderr, "applyframecap: vsync unavailable, using sleep limiter\n");
+  }
+  fprintf(stderr, "\nframe cap: %s\n", framecapname(framecap));
+}
+
+static void
+limitframe(struct timespec *deadline) {
+  struct timespec now;
+  deadline->tv_nsec += (long)(1000000000.0 / DEFAULTHZ);
+  while (deadline->tv_nsec >= 1000000000L) {
+    deadline->tv_nsec -= 1000000000L;
+    deadline->tv_sec++;
+  }
+  GETNS(now);
+  if (DIFFNS(now, *deadline) <= 0) { *deadline = now; return; }
+  while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, deadline, NULL) 
+      == EINTR) {}
+}
+
 void
 x11init() {
   WWIDTH = 800;
@@ -105,6 +168,8 @@ x11init() {
   glXMakeCurrent(display, window, glc);
   fprintf(stderr, "GL Renderer: %s\n" "GL version: %s\n",
     glGetString(GL_RENDERER), glGetString(GL_VERSION));
+  loadswapinterval();
+  applyframecap();
   animate = 1;
   wiremesh = 1;
   showcoll = 0;
@@ -140,6 +205,8 @@ main(int argc, char *argv[]) {
   double dt;
   long long nowft;
   double bestfps, worstfps;
+  double statacc;
+  struct timespec deadline;
   GLuint state;
   int omx, mx, omy, my;
   int syncyaw;
@@ -164,6 +231,8 @@ main(int argc, char *argv[]) {
     fprintf(stderr, "main: game data loaded with errors\n");
   }
   glreshape(WWIDTH, WHEIGHT);
+  GETNS(deadline);
+  statacc = 0.0;
   while (!doexit) {
     GETNS(frmst);
     while (XPending(display) > 0) {
@@ -188,6 +257,10 @@ main(int argc, char *argv[]) {
               break;
             case 'l':
               cyclelighting();
+              break;
+            case 'f':
+              framecap = (Framecap)((framecap + 1) % FRAMECAP_END);
+              applyframecap();
               break;
             case 'q':
             case XK_Escape:
@@ -282,10 +355,22 @@ main(int argc, char *argv[]) {
     glXSwapBuffers(display, window);
     if (perfstat) {
       GETNS(nowr);
-      nowft = DIFFNS(thenr, nowr); nowfps = (1000000000.0 /((double)(nowft)));
+      nowft = DIFFNS(thenr, nowr);
+      nowfps = dt > 0.0 ? 1.0 / dt : 0.0;
       if (bestfps < nowfps) { bestfps = nowfps; }
       if (worstfps > nowfps) { worstfps = nowfps; }
-      fprintf(stderr, "\rFR: %.2f FPS (best: %.2f, worst %.2f), FT: %lld ns", nowfps, bestfps, worstfps, nowft);
+      statacc += dt;
+      if (statacc >= 0.25) {
+        statacc = 0.0;
+        fprintf(stderr, "\rFR: %.2f FPS (best: %.2f, worst %.2f), FT: %lld ns", 
+            nowfps, bestfps, worstfps, nowft);
+      }
+    }
+    if (framecap == FRAMECAP_SLEEP ||
+        (framecap == FRAMECAP_VSYNC && !vsyncon)) {
+      limitframe(&deadline);
+    } else {
+      GETNS(deadline);
     }
   }
   game->kill();

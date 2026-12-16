@@ -136,7 +136,7 @@ loadobj(const char *fn) {
           outcap *= 2;
           out = realloc(out, outcap * sizeof(Vertex));
           if (!out) {
-            fprintf(stderr, "loadobj: realloc failed! Requested size %ld\n",
+            fprintf(stderr, "loadobj: realloc failed! Requested size %zu\n",
                 outcap * sizeof(Vertex));
             return NULL;
           }

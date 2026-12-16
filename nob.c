@@ -63,7 +63,7 @@ static Cmd cmd = {0};
 
 static void
 cflags(const Build *b) {
-  cmd_append(&cmd, b->cc, "-std=c2y",
+  cmd_append(&cmd, b->cc, "-std=c2y", "-pedantic",
       "-Wall", "-Wextra", "-Wformat", "-Wformat=2",
       "-Wconversion", "-Wsign-conversion", "-Werror=format-security",
       "-Wimplicit-fallthrough", "-Werror=implicit",
@@ -86,6 +86,9 @@ cflags(const Build *b) {
     /* ask for M_PI on mingw or it may be hidden by c2y */
     cmd_append(&cmd, "-D_USE_MATH_DEFINES", "-I" OPENALWIN "/include");
     if (!b->release) { cmd_append(&cmd, "-gdwarf-4"); }  /* Wine's dbghelp reads DWARF 4 reliably */
+    #ifndef _WIN32
+    cmd_append(&cmd, "-D__USE_MINGW_ANSI_STDIO=1");
+    #endif
   }
 }
 
@@ -203,7 +206,7 @@ main(int argc, char **argv) {
         "-lX11", "-lGL", "-lGLX", "-lGLU", "-lopenal", "-lm");
   } else {
     cmd_append(&cmd, "-L" OPENALWIN "/libs/Win64", "-lOpenAL32",
-        "-lglu32", "-lopengl32", "-lgdi32");
+        "-lglu32", "-lopengl32", "-lgdi32", "-lwinmm");
     if (b.release) { cmd_append(&cmd, "-mwindows"); }
   }
   if (!cmd_run(&cmd)) { return 1; }

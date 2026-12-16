@@ -6,7 +6,7 @@
 int
 platreplacefile(const char *src, const char *dst) {
   if (!MoveFileExA(src, dst,
-        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) {
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
     fprintf(stderr, "platreplacefile: %s -> %s: %lu\n",
         src, dst, (unsigned long)GetLastError());
     return 0;

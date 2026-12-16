@@ -34,6 +34,7 @@ typedef struct Playerstruct {
   Mesh *m;
   Camera *view;
   float x, y, z;
+  float prevy;
   float dx, dy, dz;
   float pitch, /* up-down */ yaw, /* lateral side-to-side */ roll; /* circular rotation */
   float foot;
